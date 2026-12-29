@@ -323,6 +323,8 @@
     if (!state.modal) { modalRoot.innerHTML = ''; return; }
     const m = state.modal;
     if (m.type === 'task') {
+      const draft = m.draft || {};
+      const taskAgentId = draft.agentId !== undefined ? draft.agentId : m.agentId;
       modalRoot.innerHTML = `
         <div class="modal-backdrop" data-action="modal-backdrop">
           <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
@@ -339,16 +341,16 @@
                   <div class="form-field full">
                     <label for="task-agent">Agent</label>
                     <select class="select" id="task-agent" name="agentId" required>
-                      ${state.agents.map(a => `<option value="${escAttr(a.id)}" ${a.id === m.agentId ? 'selected' : ''}>${esc(a.name)} — ${esc(a.role)} (${esc(a.status)})</option>`).join('')}
+                      ${state.agents.map(a => `<option value="${escAttr(a.id)}" ${a.id === taskAgentId ? 'selected' : ''}>${esc(a.name)} — ${esc(a.role)} (${esc(a.status)})</option>`).join('')}
                     </select>
                   </div>
                   <div class="form-field full">
                     <label for="task-title">Title <span class="hint">optional</span></label>
-                    <input class="input" id="task-title" name="title" placeholder="e.g. Build a CLI to summarize CSV files" autocomplete="off" />
+                    <input class="input" id="task-title" name="title" value="${escAttr(draft.title || '')}" placeholder="e.g. Build a CLI to summarize CSV files" autocomplete="off" />
                   </div>
                   <div class="form-field full">
                     <label for="task-prompt">Prompt</label>
-                    <textarea class="textarea" id="task-prompt" name="prompt" rows="6" placeholder="Describe what the agent should build, investigate or fix…" required></textarea>
+                    <textarea class="textarea" id="task-prompt" name="prompt" rows="6" placeholder="Describe what the agent should build, investigate or fix…" required>${esc(draft.prompt || '')}</textarea>
                   </div>
                 </div>
                 ${m.error ? `<div class="form-error">${esc(m.error)}</div>` : ''}
@@ -366,8 +368,10 @@
       const editing = m.agentId ? agentById(m.agentId) : null;
       const a = editing || {};
       const limits = a.resourceLimits || {};
-      const envText = Object.entries(a.env || {}).map(([k, v]) => `${k}=${v}`).join('\n');
-      const filesText = JSON.stringify(a.files || [], null, 2);
+      const draft = m.draft || {};
+      const dv = (key, fallback = '') => draft[key] !== undefined ? draft[key] : fallback;
+      const envText = dv('env', Object.entries(a.env || {}).map(([k, v]) => `${k}=${v}`).join('\n'));
+      const filesText = dv('files', JSON.stringify(a.files || [], null, 2));
       modalRoot.innerHTML = `
         <div class="modal-backdrop" data-action="modal-backdrop">
           <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
@@ -383,34 +387,34 @@
                 <div class="form-grid">
                   <div class="form-field">
                     <label for="agent-name">Name</label>
-                    <input class="input" id="agent-name" name="name" value="${escAttr(a.name || '')}" placeholder="Atlas" required autocomplete="off" />
+                    <input class="input" id="agent-name" name="name" value="${escAttr(dv('name', a.name || ''))}" placeholder="Atlas" required autocomplete="off" />
                   </div>
                   <div class="form-field">
                     <label for="agent-role">Role</label>
-                    <input class="input" id="agent-role" name="role" value="${escAttr(a.role || 'Builder')}" placeholder="Builder" autocomplete="off" />
+                    <input class="input" id="agent-role" name="role" value="${escAttr(dv('role', a.role || 'Builder'))}" placeholder="Builder" autocomplete="off" />
                   </div>
                   <div class="form-field full">
                     <label for="agent-desc">Description</label>
-                    <input class="input" id="agent-desc" name="description" value="${escAttr(a.description || '')}" placeholder="What this agent is best at" autocomplete="off" />
+                    <input class="input" id="agent-desc" name="description" value="${escAttr(dv('description', a.description || ''))}" placeholder="What this agent is best at" autocomplete="off" />
                   </div>
                   <div class="form-field full">
                     <div class="hint">Pi provider, model, thinking and provider credentials are configured through the environment variables and files below (for example <span class="mono">/root/.pi/agent/settings.json</span> and <span class="mono">CORALBRICKS_API_KEY</span>).</div>
                   </div>
                   <div class="form-field">
                     <label for="agent-cpu">CPU limit</label>
-                    <input class="input" id="agent-cpu" name="cpu" value="${escAttr(limits.cpu || '')}" placeholder="e.g. 1" autocomplete="off" />
+                    <input class="input" id="agent-cpu" name="cpu" value="${escAttr(dv('cpu', limits.cpu || ''))}" placeholder="e.g. 1" autocomplete="off" />
                   </div>
                   <div class="form-field">
                     <label for="agent-memory">Memory limit</label>
-                    <input class="input" id="agent-memory" name="memory" value="${escAttr(limits.memory || '')}" placeholder="e.g. 1Gi" autocomplete="off" />
+                    <input class="input" id="agent-memory" name="memory" value="${escAttr(dv('memory', limits.memory || ''))}" placeholder="e.g. 1Gi" autocomplete="off" />
                   </div>
                   <div class="form-field full">
                     <label for="agent-image">Sandbox image <span class="hint">required</span></label>
-                    <input class="input mono" id="agent-image" name="image" value="${escAttr(a.image || '')}" placeholder="ghcr.io/cainiaocome/a3s-agent/adam:latest" autocomplete="off" required />
+                    <input class="input mono" id="agent-image" name="image" value="${escAttr(dv('image', a.image || ''))}" placeholder="ghcr.io/cainiaocome/a3s-agent/adam:latest" autocomplete="off" required />
                   </div>
                   <div class="form-field full">
                     <label for="agent-system">System prompt / role instructions</label>
-                    <textarea class="textarea" id="agent-system" name="systemPrompt" rows="4" placeholder="You are …">${esc(a.systemPrompt || '')}</textarea>
+                    <textarea class="textarea" id="agent-system" name="systemPrompt" rows="4" placeholder="You are …">${esc(dv('systemPrompt', a.systemPrompt || ''))}</textarea>
                   </div>
                   <div class="form-field">
                     <label for="agent-env">Environment variables <span class="hint">KEY=VALUE per line</span></label>
@@ -1231,13 +1235,18 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
 
   async function handleTaskSubmit(form) {
     const fd = new FormData(form);
-    const payload = {
+    const draft = {
       agentId: String(fd.get('agentId') || ''),
-      title: String(fd.get('title') || '').trim(),
-      prompt: String(fd.get('prompt') || '').trim(),
+      title: String(fd.get('title') || ''),
+      prompt: String(fd.get('prompt') || ''),
     };
-    if (!payload.prompt) { state.modal = { ...state.modal, error: 'Please write a prompt.' }; renderModal(); return; }
-    state.modal = { ...state.modal, busy: true, error: '' };
+    const payload = {
+      agentId: draft.agentId,
+      title: draft.title.trim(),
+      prompt: draft.prompt.trim(),
+    };
+    if (!payload.prompt) { state.modal = { ...state.modal, draft, error: 'Please write a prompt.' }; renderModal(); return; }
+    state.modal = { ...state.modal, draft, busy: true, error: '' };
     renderModal();
     try {
       const task = await api('/api/v1/tasks', { method: 'POST', body: payload });
@@ -1247,7 +1256,7 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
       navigate('/tasks/' + encodeURIComponent(task.id));
     } catch (err) {
       if (err.status === 401) { handleAuthLost(); return; }
-      state.modal = { ...state.modal, busy: false, error: err.message };
+      state.modal = { ...state.modal, draft, busy: false, error: err.message };
       renderModal();
     }
   }
@@ -1255,42 +1264,53 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
   async function handleAgentSubmit(form) {
     const fd = new FormData(form);
     const editing = state.modal?.agentId;
+    const draft = {
+      name: String(fd.get('name') || ''),
+      role: String(fd.get('role') || ''),
+      description: String(fd.get('description') || ''),
+      systemPrompt: String(fd.get('systemPrompt') || ''),
+      image: String(fd.get('image') || ''),
+      env: String(fd.get('env') || ''),
+      files: String(fd.get('files') || ''),
+      cpu: String(fd.get('cpu') || ''),
+      memory: String(fd.get('memory') || ''),
+    };
     const payload = {
-      name: String(fd.get('name') || '').trim(),
-      role: String(fd.get('role') || '').trim(),
-      description: String(fd.get('description') || '').trim(),
-      systemPrompt: String(fd.get('systemPrompt') || '').trim(),
-      image: String(fd.get('image') || '').trim(),
+      name: draft.name.trim(),
+      role: draft.role.trim(),
+      description: draft.description.trim(),
+      systemPrompt: draft.systemPrompt.trim(),
+      image: draft.image.trim(),
       env: {},
       files: [],
       resourceLimits: {},
     };
     try {
-      for (const line of String(fd.get('env') || '').split(/\r?\n/)) {
+      for (const line of draft.env.split(/\r?\n/)) {
         const trimmed = line.trim();
         if (!trimmed || trimmed.startsWith('#')) continue;
         const idx = trimmed.indexOf('=');
         if (idx < 1) throw new Error('Environment lines must use KEY=VALUE.');
         payload.env[trimmed.slice(0, idx).trim()] = trimmed.slice(idx + 1);
       }
-      const filesRaw = String(fd.get('files') || '').trim();
+      const filesRaw = draft.files.trim();
       if (filesRaw) {
         const parsed = JSON.parse(filesRaw);
         if (!Array.isArray(parsed)) throw new Error('Sandbox files must be a JSON array.');
         payload.files = parsed;
       }
     } catch (err) {
-      state.modal = { ...state.modal, error: err.message || 'Invalid sandbox env/files JSON.' };
+      state.modal = { ...state.modal, draft, error: err.message || 'Invalid sandbox env/files JSON.' };
       renderModal();
       return;
     }
-    const cpu = String(fd.get('cpu') || '').trim();
-    const memory = String(fd.get('memory') || '').trim();
+    const cpu = draft.cpu.trim();
+    const memory = draft.memory.trim();
     if (cpu) payload.resourceLimits.cpu = cpu;
     if (memory) payload.resourceLimits.memory = memory;
-    if (!payload.name) { state.modal = { ...state.modal, error: 'Name is required.' }; renderModal(); return; }
-    if (!payload.image) { state.modal = { ...state.modal, error: 'Sandbox image is required.' }; renderModal(); return; }
-    state.modal = { ...state.modal, busy: true, error: '' };
+    if (!payload.name) { state.modal = { ...state.modal, draft, error: 'Name is required.' }; renderModal(); return; }
+    if (!payload.image) { state.modal = { ...state.modal, draft, error: 'Sandbox image is required.' }; renderModal(); return; }
+    state.modal = { ...state.modal, draft, busy: true, error: '' };
     renderModal();
     try {
       const saved = editing
@@ -1302,7 +1322,7 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
       scheduleRender();
     } catch (err) {
       if (err.status === 401) { handleAuthLost(); return; }
-      state.modal = { ...state.modal, busy: false, error: err.message };
+      state.modal = { ...state.modal, draft, busy: false, error: err.message };
       renderModal();
     }
   }
@@ -1337,7 +1357,6 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
   }
 
   async function handleAction(action, el) {
-    if (action === 'modal-backdrop' && el.target !== el) return;
     switch (action) {
       case 'new-task':
         if (!state.agents.length) { toast('Create an agent first', 'error'); return; }
@@ -1481,12 +1500,12 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
   modalRoot.addEventListener('click', (evt) => {
     const target = evt.target.closest('[data-action]');
     if (!target) return;
-    evt.preventDefault();
     if (target.dataset.action === 'modal-backdrop') {
       if (evt.target !== target) return;
       closeModal();
       return;
     }
+    evt.preventDefault();
     handleAction(target.dataset.action, target);
   });
 

@@ -21,7 +21,24 @@ Built and published to GitHub Container Registry by GitHub Actions
 go mod download
 go build ./...
 go vet ./...
+go test ./...
 ```
+
+### Web UI tests
+
+The cockpit has a Playwright suite in `tests/ui/` covering authentication, dashboard,
+navigation, agent creation/editing/actions, task launch/validation, task detail,
+steering, deletion, live SSE updates, modal scrolling and responsive layouts. The tests
+run against a local static server with mocked orchestrator API responses, so they require
+no OpenSandbox server, agents or credentials.
+
+```bash
+npm ci
+npx playwright install --with-deps chromium
+npm run test:ui
+```
+
+CI runs these tests (`.github/workflows/ci.yml`) on every push and pull request.
 
 The orchestrator starts with no agents and reads no agent image/provider/model/resource
 defaults from its environment. Each agent's image, `env`, `files` and OpenSandbox options
