@@ -280,18 +280,19 @@ func (o *Orchestrator) ensureSandbox(ctx context.Context, agent Agent) (*opensan
 		agent = updated
 	}
 
-	image := agent.Image
+	image := strings.TrimSpace(agent.Image)
 	if image == "" {
-		image = o.cfg.AgentImage
-	}
-	limits := opensandbox.ResourceLimits{
-		"cpu":    o.cfg.DefaultCPU,
-		"memory": o.cfg.DefaultMemory,
-	}
-	for k, v := range agent.ResourceLimits {
-		if strings.TrimSpace(v) != "" {
-			limits[k] = v
+		err := fmt.Errorf("agent sandbox image is required")
+		_, _ = o.store.UpdateAgent(agent.ID, func(a *Agent) error {
+			a.Status = AgentStatusError
+			a.LastError = err.Error()
+			a.SandboxID = ""
+			return nil
+		})
+		if updated, ok := o.store.GetAgent(agent.ID); ok {
+			o.BroadcastAgent(updated)
 		}
+		return nil, err
 	}
 	env := map[string]string{
 		"A3S_AGENT_ID":          agent.ID,
@@ -302,17 +303,24 @@ func (o *Orchestrator) ensureSandbox(ctx context.Context, agent Agent) (*opensan
 	for k, v := range agent.Env {
 		env[k] = v
 	}
+	metadata := copyStringMap(agent.Metadata)
+	if metadata == nil {
+		metadata = map[string]string{}
+	}
+	metadata["a3s.agent.id"] = agent.ID
+	metadata["a3s.agent.name"] = agent.Name
 	createCtx, cancel := context.WithTimeout(ctx, 180*time.Second)
 	defer cancel()
 	sb, err := opensandbox.CreateSandbox(createCtx, o.connectionConfig(), opensandbox.SandboxCreateOptions{
-		Image:          image,
-		ResourceLimits: limits,
-		Env:            env,
-		ManualCleanup:  true,
-		Metadata: map[string]string{
-			"a3s.agent.id":   agent.ID,
-			"a3s.agent.name": agent.Name,
-		},
+		Image:               image,
+		Entrypoint:          copyStrings(agent.Entrypoint),
+		ResourceLimits:      opensandbox.ResourceLimits(copyNonEmptyMap(agent.ResourceLimits)),
+		ResourceRequests:    opensandbox.ResourceLimits(copyNonEmptyMap(agent.ResourceRequests)),
+		Env:                 env,
+		Metadata:            metadata,
+		Extensions:          copyNonEmptyMap(agent.Extensions),
+		Platform:            sdkPlatform(agent.Platform),
+		ManualCleanup:       true,
 		ReadyTimeout:        120 * time.Second,
 		HealthCheckInterval: 500 * time.Millisecond,
 	})
@@ -327,6 +335,24 @@ func (o *Orchestrator) ensureSandbox(ctx context.Context, agent Agent) (*opensan
 			o.BroadcastAgent(updated)
 		}
 		return nil, fmt.Errorf("create sandbox: %w", err)
+	}
+	uploadCtx, uploadCancel := context.WithTimeout(ctx, 60*time.Second)
+	uploadErr := o.uploadAgentFiles(uploadCtx, sb, agent)
+	uploadCancel()
+	if uploadErr != nil {
+		killCtx, killCancel := context.WithTimeout(context.Background(), 20*time.Second)
+		_ = sb.Kill(killCtx)
+		killCancel()
+		_, _ = o.store.UpdateAgent(agent.ID, func(a *Agent) error {
+			a.Status = AgentStatusError
+			a.LastError = uploadErr.Error()
+			a.SandboxID = ""
+			return nil
+		})
+		if updated, ok := o.store.GetAgent(agent.ID); ok {
+			o.BroadcastAgent(updated)
+		}
+		return nil, fmt.Errorf("prepare agent files: %w", uploadErr)
 	}
 
 	o.mu.Lock()
@@ -604,9 +630,6 @@ func (o *Orchestrator) runTask(ctx context.Context, taskID string, agent Agent) 
 		envs[k] = v
 	}
 	apiKey := strings.TrimSpace(agent.APIKey)
-	if apiKey == "" {
-		apiKey = o.cfg.DefaultAPIKey
-	}
 	if apiKey != "" {
 		envName := strings.TrimSpace(agent.APIKeyEnv)
 		if envName == "" {

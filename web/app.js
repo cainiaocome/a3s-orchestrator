@@ -39,7 +39,7 @@
     route: parseRoute(),
     agents: [],
     tasks: [],
-    defaults: {},
+    maxParallel: 4,
     version: '0.1.0',
     activeTaskId: null,
     activeTask: null,
@@ -364,16 +364,17 @@
     }
     if (m.type === 'agent') {
       const editing = m.agentId ? agentById(m.agentId) : null;
-      const d = state.defaults || {};
       const a = editing || {};
       const limits = a.resourceLimits || {};
+      const envText = Object.entries(a.env || {}).map(([k, v]) => `${k}=${v}`).join('\n');
+      const filesText = JSON.stringify(a.files || [], null, 2);
       modalRoot.innerHTML = `
         <div class="modal-backdrop" data-action="modal-backdrop">
           <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
             <div class="modal-head">
               <div>
                 <h2 id="modal-title">${editing ? 'Configure agent' : 'Add an agent'}</h2>
-                <p>${editing ? 'Changes apply to new tasks; provider and model are sent to Pi on every run.' : 'Create a Pi worker with its own sandbox, model and role.'}</p>
+                <p>${editing ? 'Provider/model changes apply to new tasks; sandbox config changes recreate the sandbox.' : 'Create a Pi worker with its own OpenSandbox image, model, environment and files.'}</p>
               </div>
               <button class="btn btn-ghost btn-icon btn-sm close" data-action="close-modal" aria-label="Close">${ICONS.x}</button>
             </div>
@@ -394,7 +395,7 @@
                   </div>
                   <div class="form-field">
                     <label for="agent-provider">Provider</label>
-                    <input class="input" id="agent-provider" name="provider" list="provider-list" value="${escAttr(a.provider || d.provider || 'vercel-ai-gateway')}" autocomplete="off" required />
+                    <input class="input" id="agent-provider" name="provider" list="provider-list" value="${escAttr(a.provider || '')}" placeholder="e.g. vercel-ai-gateway" autocomplete="off" required />
                     <datalist id="provider-list">
                       <option value="vercel-ai-gateway"></option>
                       <option value="ollama-cloud"></option>
@@ -408,7 +409,7 @@
                   </div>
                   <div class="form-field">
                     <label for="agent-model">Model</label>
-                    <input class="input" id="agent-model" name="model" value="${escAttr(a.model || d.model || '')}" placeholder="provider/model" autocomplete="off" required />
+                    <input class="input" id="agent-model" name="model" value="${escAttr(a.model || '')}" placeholder="e.g. deepseek/deepseek-v4.1-flash-1214" autocomplete="off" required />
                   </div>
                   <div class="form-field">
                     <label for="agent-key">API key ${editing && editing.hasApiKey ? '<span class="hint">saved</span>' : '<span class="hint">optional</span>'}</label>
@@ -416,7 +417,7 @@
                   </div>
                   <div class="form-field">
                     <label for="agent-key-env">Key env var <span class="hint">auto</span></label>
-                    <input class="input" id="agent-key-env" name="apiKeyEnv" value="${escAttr(a.apiKeyEnv || '')}" placeholder="${escAttr(d.apiKeyEnv || 'AI_GATEWAY_API_KEY')}" autocomplete="off" />
+                    <input class="input" id="agent-key-env" name="apiKeyEnv" value="${escAttr(a.apiKeyEnv || '')}" placeholder="auto from provider" autocomplete="off" />
                   </div>
                   ${editing && editing.hasApiKey ? `<div class="form-field full"><label class="checkbox-row"><input type="checkbox" name="clearApiKey" /> Clear stored API key</label></div>` : ''}
                   <div class="form-field">
@@ -431,19 +432,27 @@
                   </div>
                   <div class="form-field">
                     <label for="agent-cpu">CPU limit</label>
-                    <input class="input" id="agent-cpu" name="cpu" value="${escAttr(limits.cpu || d.cpu || '1')}" placeholder="1" autocomplete="off" />
+                    <input class="input" id="agent-cpu" name="cpu" value="${escAttr(limits.cpu || '')}" placeholder="e.g. 1" autocomplete="off" />
                   </div>
                   <div class="form-field">
                     <label for="agent-memory">Memory limit</label>
-                    <input class="input" id="agent-memory" name="memory" value="${escAttr(limits.memory || d.memory || '1Gi')}" placeholder="1Gi" autocomplete="off" />
+                    <input class="input" id="agent-memory" name="memory" value="${escAttr(limits.memory || '')}" placeholder="e.g. 1Gi" autocomplete="off" />
                   </div>
                   <div class="form-field full">
-                    <label for="agent-image">Sandbox image <span class="hint">default ${esc(d.image || 'ghcr.io/cainiaocome/a3s-agent/adam:latest')}</span></label>
-                    <input class="input mono" id="agent-image" name="image" value="${escAttr(a.image || d.image || 'ghcr.io/cainiaocome/a3s-agent/adam:latest')}" autocomplete="off" />
+                    <label for="agent-image">Sandbox image <span class="hint">required</span></label>
+                    <input class="input mono" id="agent-image" name="image" value="${escAttr(a.image || '')}" placeholder="ghcr.io/cainiaocome/a3s-agent/adam:latest" autocomplete="off" required />
                   </div>
                   <div class="form-field full">
                     <label for="agent-system">System prompt / role instructions</label>
                     <textarea class="textarea" id="agent-system" name="systemPrompt" rows="4" placeholder="You are …">${esc(a.systemPrompt || '')}</textarea>
+                  </div>
+                  <div class="form-field">
+                    <label for="agent-env">Environment variables <span class="hint">KEY=VALUE per line</span></label>
+                    <textarea class="textarea mono" id="agent-env" name="env" rows="3" placeholder="EDITOR=nano&#10;GIT_AUTHOR_NAME=Adam">${esc(envText)}</textarea>
+                  </div>
+                  <div class="form-field">
+                    <label for="agent-files">Sandbox files <span class="hint">JSON array</span></label>
+                    <textarea class="textarea mono" id="agent-files" name="files" rows="3" placeholder='[{"path":"/workspace/notes.md","content":"hello","mode":"0644"}]'>${esc(filesText)}</textarea>
                   </div>
                 </div>
                 ${m.error ? `<div class="form-error">${esc(m.error)}</div>` : ''}
@@ -548,7 +557,7 @@
     if (state.route.name === 'swarm') { title = 'Swarm'; subtitle = 'Configure, start and stop your agent workers.'; }
     if (state.route.name === 'tasks') { title = 'Tasks'; subtitle = 'Every prompt dispatched to the swarm.'; }
     if (state.route.name === 'task') { title = 'Task'; subtitle = 'Live transcript, tool calls and token usage.'; }
-    if (state.route.name === 'settings') { title = 'Settings'; subtitle = 'Connection, defaults and API reference.'; }
+    if (state.route.name === 'settings') { title = 'Settings'; subtitle = 'Connection, runtime and API reference.'; }
     const newTaskDisabled = state.agents.length === 0 ? 'disabled' : '';
     return `
       <header class="topbar">
@@ -582,7 +591,8 @@
         ${detailed ? `
           <div class="kv-list" style="gap:6px">
             <div class="kv-row"><span class="k">Sandbox</span><span class="v mono">${esc(agent.sandboxId || 'not started')}</span></div>
-            <div class="kv-row"><span class="k">Limits</span><span class="v mono">${esc(limits.cpu || '1')} CPU · ${esc(limits.memory || '1Gi')} RAM</span></div>
+            <div class="kv-row"><span class="k">Limits</span><span class="v mono">${esc(limits.cpu || 'default')} CPU · ${esc(limits.memory || 'default')} RAM</span></div>
+            ${(Object.keys(agent.env || {}).length || (agent.files || []).length) ? `<div class="kv-row"><span class="k">Sandbox config</span><span class="v mono">${Object.keys(agent.env || {}).length} env · ${(agent.files || []).length} files</span></div>` : ''}
             <div class="kv-row"><span class="k">Last active</span><span class="v">${esc(timeAgo(agent.lastActiveAt))}</span></div>
           </div>` : ''}
         ${agent.lastError ? `<div class="form-error" style="margin-top:0">${esc(agent.lastError)}</div>` : ''}
@@ -636,14 +646,13 @@
 
   function dashboardHTML() {
     const stats = computeStats();
-    const d = state.defaults || {};
     const recent = state.tasks.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     return `
       <div class="hero">
         <div class="hero-badges">
           <span class="chip violet">${ICONS.swarm} OpenSandbox runtime</span>
           <span class="chip success"><span class="dot success"></span>${stats.agentsRunning} agent${stats.agentsRunning === 1 ? '' : 's'} online</span>
-          <span class="chip">${esc(d.provider || 'vercel-ai-gateway')} / ${esc(d.model || 'model')}</span>
+          <span class="chip">Agent config via API</span>
         </div>
         <h2>A swarm for your next idea.</h2>
         <p>Each agent runs Pi inside its own isolated OpenSandbox container. Configure the swarm, dispatch tasks, and watch every thought, tool call and token stream back live.</p>
@@ -695,9 +704,8 @@
             <div class="card-body">
               <div class="kv-list">
                 <div class="kv-row"><span class="k">Sandbox</span><span class="v mono">OpenSandbox Docker</span></div>
-                <div class="kv-row"><span class="k">Agent image</span><span class="v mono">${esc(d.image || 'ghcr.io/cainiaocome/a3s-agent/adam:latest')}</span></div>
-                <div class="kv-row"><span class="k">Default model</span><span class="v mono">${esc(d.model || '—')}</span></div>
-                <div class="kv-row"><span class="k">Parallel cap</span><span class="v">${esc(d.maxParallel || 4)} tasks</span></div>
+                <div class="kv-row"><span class="k">Agent config</span><span class="v">Supplied per API request</span></div>
+                <div class="kv-row"><span class="k">Parallel cap</span><span class="v">${esc(state.maxParallel || 4)} tasks</span></div>
               </div>
             </div>
           </section>
@@ -914,12 +922,19 @@
 
   function settingsHTML() {
     const origin = location.origin;
-    const d = state.defaults || {};
-    const curlSnippet = `# Create an agent
+    const curlSnippet = `# Create an agent — all sandbox and model config is passed in the request
 curl -X POST '${origin}/api/v1/agents' \\
   -H 'X-API-Key: $A3S_API_KEY' \\
   -H 'Content-Type: application/json' \\
-  -d '{"name":"Atlas","role":"Builder","provider":"vercel-ai-gateway","model":"deepseek/deepseek-v4.1-flash-1214","apiKey":"$PROVIDER_API_KEY"}'
+  -d '{
+    "name":"Adam","role":"Builder",
+    "provider":"vercel-ai-gateway","model":"deepseek/deepseek-v4.1-flash-1214",
+    "apiKey":"$PROVIDER_API_KEY",
+    "image":"ghcr.io/cainiaocome/a3s-agent/adam:latest",
+    "env":{"EDITOR":"nano"},
+    "files":[{"path":"/workspace/notes.md","content":"hello","mode":"0644"}],
+    "resourceLimits":{"cpu":"1","memory":"1Gi"}
+  }'
 
 # Configure an existing agent
 curl -X PATCH '${origin}/api/v1/agents/<agent-id>' \\
@@ -946,9 +961,8 @@ curl -N '${origin}/api/v1/events?api_key=$A3S_API_KEY'`;
           <div class="card-body"><div class="kv-list">
             <div class="kv-row"><span class="k">API origin</span><span class="v mono">${esc(origin)}</span></div>
             <div class="kv-row"><span class="k">Sandbox API</span><span class="v mono">opensandbox-server:8080</span></div>
-            <div class="kv-row"><span class="k">Agent image</span><span class="v mono">${esc(d.image || 'ghcr.io/cainiaocome/a3s-agent/adam:latest')}</span></div>
-            <div class="kv-row"><span class="k">Default model</span><span class="v mono">${esc(d.provider || '')} / ${esc(d.model || '')}</span></div>
-            <div class="kv-row"><span class="k">Parallel cap</span><span class="v">${esc(d.maxParallel || 4)} tasks</span></div>
+            <div class="kv-row"><span class="k">Agent config</span><span class="v">Supplied per API request</span></div>
+            <div class="kv-row"><span class="k">Parallel cap</span><span class="v">${esc(state.maxParallel || 4)} tasks</span></div>
             <div class="kv-row"><span class="k">Orchestrator</span><span class="v mono">v${esc(state.version)}</span></div>
           </div></div>
         </section>
@@ -972,7 +986,7 @@ curl -N '${origin}/api/v1/events?api_key=$A3S_API_KEY'`;
           </div>
         </section>
         <section class="card" style="grid-column:1/-1">
-          <div class="card-header"><div><h2>Security model</h2><div class="sub">Local dev defaults</div></div></div>
+          <div class="card-header"><div><h2>Security model</h2><div class="sub">Keys and sandbox configuration</div></div></div>
           <div class="card-body muted" style="font-size:12px;line-height:1.65">
             The orchestrator never exposes the OpenSandbox socket. It talks to the sandbox lifecycle server with <span class="mono">OPEN_SANDBOX_API_KEY</span>, passes each agent's provider key to Pi only inside the sandbox command environment, and masks stored keys from API responses. Agent provider keys live in the orchestrator data volume, not in this UI bundle.
           </div>
@@ -1021,7 +1035,7 @@ curl -N '${origin}/api/v1/events?api_key=$A3S_API_KEY'`;
     state.version = overview.version || '0.1.0';
     state.agents = overview.agents || [];
     state.tasks = tasksRes.items || [];
-    state.defaults = overview.defaults || {};
+    state.maxParallel = overview.maxParallel || 4;
     state.authed = true;
     state.authError = '';
   }
@@ -1266,16 +1280,39 @@ curl -N '${origin}/api/v1/events?api_key=$A3S_API_KEY'`;
       apiKeyEnv: String(fd.get('apiKeyEnv') || '').trim(),
       systemPrompt: String(fd.get('systemPrompt') || '').trim(),
       image: String(fd.get('image') || '').trim(),
-      resourceLimits: {
-        cpu: String(fd.get('cpu') || '').trim() || '1',
-        memory: String(fd.get('memory') || '').trim() || '1Gi',
-      },
+      env: {},
+      files: [],
+      resourceLimits: {},
     };
+    try {
+      for (const line of String(fd.get('env') || '').split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        const idx = trimmed.indexOf('=');
+        if (idx < 1) throw new Error('Environment lines must use KEY=VALUE.');
+        payload.env[trimmed.slice(0, idx).trim()] = trimmed.slice(idx + 1);
+      }
+      const filesRaw = String(fd.get('files') || '').trim();
+      if (filesRaw) {
+        const parsed = JSON.parse(filesRaw);
+        if (!Array.isArray(parsed)) throw new Error('Sandbox files must be a JSON array.');
+        payload.files = parsed;
+      }
+    } catch (err) {
+      state.modal = { ...state.modal, error: err.message || 'Invalid sandbox env/files JSON.' };
+      renderModal();
+      return;
+    }
+    const cpu = String(fd.get('cpu') || '').trim();
+    const memory = String(fd.get('memory') || '').trim();
+    if (cpu) payload.resourceLimits.cpu = cpu;
+    if (memory) payload.resourceLimits.memory = memory;
     const apiKey = String(fd.get('apiKey') || '').trim();
     if (apiKey) payload.apiKey = apiKey;
     if (editing && fd.get('clearApiKey')) payload.clearApiKey = true;
     if (!payload.name) { state.modal = { ...state.modal, error: 'Name is required.' }; renderModal(); return; }
     if (!payload.provider || !payload.model) { state.modal = { ...state.modal, error: 'Provider and model are required.' }; renderModal(); return; }
+    if (!payload.image) { state.modal = { ...state.modal, error: 'Sandbox image is required.' }; renderModal(); return; }
     state.modal = { ...state.modal, busy: true, error: '' };
     renderModal();
     try {

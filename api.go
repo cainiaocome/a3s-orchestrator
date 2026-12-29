@@ -151,11 +151,11 @@ type OverviewStats struct {
 }
 
 type Overview struct {
-	Version     string         `json:"version"`
-	Stats       OverviewStats  `json:"stats"`
-	Agents      []AgentView    `json:"agents"`
-	RecentTasks []TaskSummary  `json:"recentTasks"`
-	Defaults    map[string]any `json:"defaults"`
+	Version     string        `json:"version"`
+	Stats       OverviewStats `json:"stats"`
+	Agents      []AgentView   `json:"agents"`
+	RecentTasks []TaskSummary `json:"recentTasks"`
+	MaxParallel int           `json:"maxParallel"`
 }
 
 var providerPresets = []map[string]string{
@@ -205,16 +205,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		Stats:       stats,
 		Agents:      agents,
 		RecentTasks: recent,
-		Defaults: map[string]any{
-			"provider":    s.cfg.DefaultProvider,
-			"model":       s.cfg.DefaultModel,
-			"thinking":    s.cfg.DefaultThinking,
-			"image":       s.cfg.AgentImage,
-			"cpu":         s.cfg.DefaultCPU,
-			"memory":      s.cfg.DefaultMemory,
-			"apiKeyEnv":   apiKeyEnvForProvider(s.cfg.DefaultProvider),
-			"maxParallel": s.cfg.MaxParallel,
-		},
+		MaxParallel: s.cfg.MaxParallel,
 	})
 }
 
@@ -265,20 +256,75 @@ func (s *Server) handleGetAgent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, a.View())
 }
 
+func cleanEnvMap(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		k = strings.TrimSpace(k)
+		if k == "" {
+			continue
+		}
+		out[k] = v
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func cleanMap(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		k = strings.TrimSpace(k)
+		v = strings.TrimSpace(v)
+		if k == "" || v == "" {
+			continue
+		}
+		out[k] = v
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func cleanPlatform(in *AgentPlatform) *AgentPlatform {
+	if in == nil {
+		return nil
+	}
+	osName := strings.TrimSpace(in.OS)
+	arch := strings.TrimSpace(in.Arch)
+	if osName == "" && arch == "" {
+		return nil
+	}
+	return &AgentPlatform{OS: osName, Arch: arch}
+}
+
 type agentInput struct {
-	Name           string            `json:"name"`
-	Role           string            `json:"role"`
-	Description    string            `json:"description"`
-	Provider       string            `json:"provider"`
-	Model          string            `json:"model"`
-	Thinking       string            `json:"thinking"`
-	BaseURL        string            `json:"baseUrl"`
-	APIKey         string            `json:"apiKey"`
-	APIKeyEnv      string            `json:"apiKeyEnv"`
-	SystemPrompt   string            `json:"systemPrompt"`
-	Image          string            `json:"image"`
-	Env            map[string]string `json:"env"`
-	ResourceLimits map[string]string `json:"resourceLimits"`
+	Name             string            `json:"name"`
+	Role             string            `json:"role"`
+	Description      string            `json:"description"`
+	Provider         string            `json:"provider"`
+	Model            string            `json:"model"`
+	Thinking         string            `json:"thinking"`
+	BaseURL          string            `json:"baseUrl"`
+	APIKey           string            `json:"apiKey"`
+	APIKeyEnv        string            `json:"apiKeyEnv"`
+	SystemPrompt     string            `json:"systemPrompt"`
+	Image            string            `json:"image"`
+	Entrypoint       []string          `json:"entrypoint"`
+	Env              map[string]string `json:"env"`
+	Files            []AgentFile       `json:"files"`
+	ResourceLimits   map[string]string `json:"resourceLimits"`
+	ResourceRequests map[string]string `json:"resourceRequests"`
+	Metadata         map[string]string `json:"metadata"`
+	Extensions       map[string]string `json:"extensions"`
+	Platform         *AgentPlatform    `json:"platform"`
 }
 
 func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
@@ -297,41 +343,48 @@ func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	provider := strings.TrimSpace(in.Provider)
 	if provider == "" {
-		provider = s.cfg.DefaultProvider
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "provider is required")
+		return
 	}
 	model := strings.TrimSpace(in.Model)
 	if model == "" {
-		model = s.cfg.DefaultModel
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "model is required")
+		return
 	}
 	image := strings.TrimSpace(in.Image)
 	if image == "" {
-		image = s.cfg.AgentImage
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "image is required")
+		return
 	}
-	limits := map[string]string{"cpu": s.cfg.DefaultCPU, "memory": s.cfg.DefaultMemory}
-	for k, v := range in.ResourceLimits {
-		if strings.TrimSpace(v) != "" {
-			limits[k] = strings.TrimSpace(v)
-		}
+	if err := validateAgentFiles(in.Files); err != nil {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
 	}
 	now := time.Now().UTC()
 	agent := &Agent{
-		ID:             newID("agt"),
-		Name:           name,
-		Role:           role,
-		Description:    strings.TrimSpace(in.Description),
-		Provider:       provider,
-		Model:          model,
-		Thinking:       strings.TrimSpace(in.Thinking),
-		BaseURL:        strings.TrimSpace(in.BaseURL),
-		APIKey:         strings.TrimSpace(in.APIKey),
-		APIKeyEnv:      strings.TrimSpace(in.APIKeyEnv),
-		SystemPrompt:   strings.TrimSpace(in.SystemPrompt),
-		Image:          image,
-		Env:            in.Env,
-		ResourceLimits: limits,
-		Status:         AgentStatusStopped,
-		CreatedAt:      now,
-		UpdatedAt:      now,
+		ID:               newID("agt"),
+		Name:             name,
+		Role:             role,
+		Description:      strings.TrimSpace(in.Description),
+		Provider:         provider,
+		Model:            model,
+		Thinking:         strings.TrimSpace(in.Thinking),
+		BaseURL:          strings.TrimSpace(in.BaseURL),
+		APIKey:           strings.TrimSpace(in.APIKey),
+		APIKeyEnv:        strings.TrimSpace(in.APIKeyEnv),
+		SystemPrompt:     strings.TrimSpace(in.SystemPrompt),
+		Image:            image,
+		Entrypoint:       copyStrings(in.Entrypoint),
+		Env:              cleanEnvMap(in.Env),
+		Files:            copyAgentFiles(in.Files),
+		ResourceLimits:   cleanMap(in.ResourceLimits),
+		ResourceRequests: cleanMap(in.ResourceRequests),
+		Metadata:         cleanMap(in.Metadata),
+		Extensions:       cleanMap(in.Extensions),
+		Platform:         cleanPlatform(in.Platform),
+		Status:           AgentStatusStopped,
+		CreatedAt:        now,
+		UpdatedAt:        now,
 	}
 	saved, err := s.store.AddAgent(agent)
 	if err != nil {
@@ -343,20 +396,26 @@ func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 }
 
 type agentPatch struct {
-	Name           *string            `json:"name"`
-	Role           *string            `json:"role"`
-	Description    *string            `json:"description"`
-	Provider       *string            `json:"provider"`
-	Model          *string            `json:"model"`
-	Thinking       *string            `json:"thinking"`
-	BaseURL        *string            `json:"baseUrl"`
-	APIKey         *string            `json:"apiKey"`
-	APIKeyEnv      *string            `json:"apiKeyEnv"`
-	ClearAPIKey    bool               `json:"clearApiKey"`
-	SystemPrompt   *string            `json:"systemPrompt"`
-	Image          *string            `json:"image"`
-	Env            *map[string]string `json:"env"`
-	ResourceLimits *map[string]string `json:"resourceLimits"`
+	Name             *string            `json:"name"`
+	Role             *string            `json:"role"`
+	Description      *string            `json:"description"`
+	Provider         *string            `json:"provider"`
+	Model            *string            `json:"model"`
+	Thinking         *string            `json:"thinking"`
+	BaseURL          *string            `json:"baseUrl"`
+	APIKey           *string            `json:"apiKey"`
+	APIKeyEnv        *string            `json:"apiKeyEnv"`
+	ClearAPIKey      bool               `json:"clearApiKey"`
+	SystemPrompt     *string            `json:"systemPrompt"`
+	Image            *string            `json:"image"`
+	Entrypoint       *[]string          `json:"entrypoint"`
+	Env              *map[string]string `json:"env"`
+	Files            *[]AgentFile       `json:"files"`
+	ResourceLimits   *map[string]string `json:"resourceLimits"`
+	ResourceRequests *map[string]string `json:"resourceRequests"`
+	Metadata         *map[string]string `json:"metadata"`
+	Extensions       *map[string]string `json:"extensions"`
+	Platform         *AgentPlatform     `json:"platform"`
 }
 
 func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
@@ -384,11 +443,19 @@ func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
 		if in.Description != nil {
 			a.Description = strings.TrimSpace(*in.Description)
 		}
-		if in.Provider != nil && strings.TrimSpace(*in.Provider) != "" {
-			a.Provider = strings.TrimSpace(*in.Provider)
+		if in.Provider != nil {
+			p := strings.TrimSpace(*in.Provider)
+			if p == "" {
+				return fmt.Errorf("provider cannot be empty")
+			}
+			a.Provider = p
 		}
-		if in.Model != nil && strings.TrimSpace(*in.Model) != "" {
-			a.Model = strings.TrimSpace(*in.Model)
+		if in.Model != nil {
+			m := strings.TrimSpace(*in.Model)
+			if m == "" {
+				return fmt.Errorf("model cannot be empty")
+			}
+			a.Model = m
 		}
 		if in.Thinking != nil {
 			a.Thinking = strings.TrimSpace(*in.Thinking)
@@ -410,14 +477,39 @@ func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
 		if in.SystemPrompt != nil {
 			a.SystemPrompt = strings.TrimSpace(*in.SystemPrompt)
 		}
-		if in.Image != nil && strings.TrimSpace(*in.Image) != "" {
-			a.Image = strings.TrimSpace(*in.Image)
+		if in.Image != nil {
+			img := strings.TrimSpace(*in.Image)
+			if img == "" {
+				return fmt.Errorf("image cannot be empty")
+			}
+			a.Image = img
+		}
+		if in.Entrypoint != nil {
+			a.Entrypoint = copyStrings(*in.Entrypoint)
 		}
 		if in.Env != nil {
-			a.Env = copyStringMap(*in.Env)
+			a.Env = cleanEnvMap(*in.Env)
+		}
+		if in.Files != nil {
+			if err := validateAgentFiles(*in.Files); err != nil {
+				return err
+			}
+			a.Files = copyAgentFiles(*in.Files)
 		}
 		if in.ResourceLimits != nil {
-			a.ResourceLimits = copyStringMap(*in.ResourceLimits)
+			a.ResourceLimits = cleanMap(*in.ResourceLimits)
+		}
+		if in.ResourceRequests != nil {
+			a.ResourceRequests = cleanMap(*in.ResourceRequests)
+		}
+		if in.Metadata != nil {
+			a.Metadata = cleanMap(*in.Metadata)
+		}
+		if in.Extensions != nil {
+			a.Extensions = cleanMap(*in.Extensions)
+		}
+		if in.Platform != nil {
+			a.Platform = cleanPlatform(in.Platform)
 		}
 		return nil
 	})
@@ -430,7 +522,7 @@ func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.orch.BroadcastAgent(updated)
-	if old.Image != "" && updated.Image != old.Image && updated.SandboxID != "" {
+	if sandboxConfigChanged(old, updated) && updated.SandboxID != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		_, _ = s.orch.StopAgent(ctx, id)
 		cancel()

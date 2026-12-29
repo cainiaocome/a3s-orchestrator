@@ -31,7 +31,7 @@ func newID(prefix string) string {
 	return prefix + "_" + hex.EncodeToString(b)
 }
 
-func NewStore(path string, cfg Config) (*Store, error) {
+func NewStore(path string) (*Store, error) {
 	s := &Store{path: path}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
@@ -47,36 +47,16 @@ func NewStore(path string, cfg Config) (*Store, error) {
 	if s.state.Version == 0 {
 		s.state.Version = 1
 	}
-	if len(s.state.Agents) == 0 {
-		s.seedDefaultAgents(cfg)
+	if s.state.Agents == nil {
+		s.state.Agents = []*Agent{}
+	}
+	if s.state.Tasks == nil {
+		s.state.Tasks = []*Task{}
 	}
 	if err := s.saveLocked(); err != nil {
 		return nil, err
 	}
 	return s, nil
-}
-
-func (s *Store) seedDefaultAgents(cfg Config) {
-	now := time.Now().UTC()
-	agent := &Agent{
-		ID:           newID("agt"),
-		Name:         "Adam",
-		Role:         "Builder",
-		Description:  "The first a3s agent — implements, debugs and ships changes inside its sandbox.",
-		Provider:     cfg.DefaultProvider,
-		Model:        cfg.DefaultModel,
-		Thinking:     cfg.DefaultThinking,
-		SystemPrompt: "You are Adam, the first a3s software builder. Work directly in /workspace, make concrete changes, verify your work with commands, and finish with a concise summary of what changed.",
-		Image:        cfg.AgentImage,
-		ResourceLimits: map[string]string{
-			"cpu":    cfg.DefaultCPU,
-			"memory": cfg.DefaultMemory,
-		},
-		Status:    AgentStatusStopped,
-		CreatedAt: now,
-		UpdatedAt: now,
-	}
-	s.state.Agents = []*Agent{agent}
 }
 func (s *Store) saveLocked() error {
 	data, err := json.MarshalIndent(&s.state, "", "  ")

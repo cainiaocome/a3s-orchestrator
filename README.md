@@ -22,5 +22,9 @@ go build ./...
 go vet ./...
 ```
 
+The orchestrator starts with no agents and reads no agent image/model/resource defaults
+from its environment. Each agent's image, provider, model, environment variables, files
+and OpenSandbox options are passed in the `POST /api/v1/agents` request.
+
 See the parent [a3s repository](https://github.com/cainiaocome/a3s) for Compose
-deployment, environment configuration and API usage.
+deployment, environment configuration, agent API examples and API usage.

@@ -14,7 +14,7 @@ import (
 func main() {
 	log.SetFlags(log.LstdFlags | log.LUTC)
 	cfg := LoadConfig()
-	store, err := NewStore(cfg.StatePath, cfg)
+	store, err := NewStore(cfg.StatePath)
 	if err != nil {
 		log.Fatalf("state: %v", err)
 	}
@@ -31,7 +31,7 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("a3s orchestrator listening on %s (sandbox=%s, image=%s, auth=%v)", cfg.Addr, cfg.SandboxDomain, cfg.AgentImage, cfg.APIKey != "")
+		log.Printf("a3s orchestrator listening on %s (sandbox=%s, max_parallel=%d, auth=%v)", cfg.Addr, cfg.SandboxDomain, cfg.MaxParallel, cfg.APIKey != "")
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("http server: %v", err)
 		}
