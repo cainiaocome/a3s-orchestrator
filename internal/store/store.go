@@ -1,8 +1,6 @@
-package main
+package store
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,23 +10,18 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"a3s/orchestrator/internal/model"
 )
 
-var errTaskNotQueued = errors.New("task is no longer queued")
+// ErrTaskNotQueued is returned when a task changes state before an update can apply.
+var ErrTaskNotQueued = errors.New("task is no longer queued")
 
 // Store persists the orchestrator state as a single JSON file in the mounted data volume.
 type Store struct {
 	mu    sync.RWMutex
 	path  string
-	state State
-}
-
-func newID(prefix string) string {
-	b := make([]byte, 6)
-	if _, err := rand.Read(b); err != nil {
-		return fmt.Sprintf("%s_%d", prefix, time.Now().UnixNano())
-	}
-	return prefix + "_" + hex.EncodeToString(b)
+	state model.State
 }
 
 func NewStore(path string) (*Store, error) {
@@ -48,10 +41,10 @@ func NewStore(path string) (*Store, error) {
 		s.state.Version = 1
 	}
 	if s.state.Agents == nil {
-		s.state.Agents = []*Agent{}
+		s.state.Agents = []*model.Agent{}
 	}
 	if s.state.Tasks == nil {
-		s.state.Tasks = []*Task{}
+		s.state.Tasks = []*model.Task{}
 	}
 	if err := s.saveLocked(); err != nil {
 		return nil, err
@@ -88,10 +81,10 @@ func (s *Store) saveLocked() error {
 	return os.Rename(tmpName, s.path)
 }
 
-func (s *Store) ListAgents() []AgentView {
+func (s *Store) ListAgents() []model.AgentView {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]AgentView, 0, len(s.state.Agents))
+	out := make([]model.AgentView, 0, len(s.state.Agents))
 	for _, a := range s.state.Agents {
 		out = append(out, a.View())
 	}
@@ -99,7 +92,7 @@ func (s *Store) ListAgents() []AgentView {
 	return out
 }
 
-func (s *Store) GetAgent(id string) (Agent, bool) {
+func (s *Store) GetAgent(id string) (model.Agent, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, a := range s.state.Agents {
@@ -107,27 +100,27 @@ func (s *Store) GetAgent(id string) (Agent, bool) {
 			return a.Clone(), true
 		}
 	}
-	return Agent{}, false
+	return model.Agent{}, false
 }
 
-func (s *Store) AddAgent(a *Agent) (Agent, error) {
+func (s *Store) AddAgent(a *model.Agent) (model.Agent, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
 	a.CreatedAt = now
 	a.UpdatedAt = now
 	if a.Status == "" {
-		a.Status = AgentStatusStopped
+		a.Status = model.AgentStatusStopped
 	}
 	cp := a.Clone()
 	s.state.Agents = append(s.state.Agents, &cp)
 	if err := s.saveLocked(); err != nil {
-		return Agent{}, err
+		return model.Agent{}, err
 	}
 	return cp.Clone(), nil
 }
 
-func (s *Store) UpdateAgent(id string, fn func(*Agent) error) (Agent, error) {
+func (s *Store) UpdateAgent(id string, fn func(*model.Agent) error) (model.Agent, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, a := range s.state.Agents {
@@ -135,20 +128,21 @@ func (s *Store) UpdateAgent(id string, fn func(*Agent) error) (Agent, error) {
 			continue
 		}
 		if err := fn(a); err != nil {
-			return Agent{}, err
+			return model.Agent{}, err
 		}
 		a.UpdatedAt = time.Now().UTC()
 		if err := s.saveLocked(); err != nil {
-			return Agent{}, err
+			return model.Agent{}, err
 		}
 		return a.Clone(), nil
 	}
-	return Agent{}, errNotFound
+	return model.Agent{}, ErrNotFound
 }
 
-var errNotFound = errors.New("not found")
+// ErrNotFound is returned when a requested record does not exist.
+var ErrNotFound = errors.New("not found")
 
-func (s *Store) DeleteAgent(id string) (Agent, bool, error) {
+func (s *Store) DeleteAgent(id string) (model.Agent, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, a := range s.state.Agents {
@@ -158,17 +152,17 @@ func (s *Store) DeleteAgent(id string) (Agent, bool, error) {
 		cp := a.Clone()
 		s.state.Agents = append(s.state.Agents[:i], s.state.Agents[i+1:]...)
 		if err := s.saveLocked(); err != nil {
-			return Agent{}, false, err
+			return model.Agent{}, false, err
 		}
 		return cp, true, nil
 	}
-	return Agent{}, false, nil
+	return model.Agent{}, false, nil
 }
 
-func (s *Store) ListTasks(agentID, status string) []TaskSummary {
+func (s *Store) ListTasks(agentID, status string) []model.TaskSummary {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]TaskSummary, 0, len(s.state.Tasks))
+	out := make([]model.TaskSummary, 0, len(s.state.Tasks))
 	for _, t := range s.state.Tasks {
 		if agentID != "" && t.AgentID != agentID {
 			continue
@@ -182,7 +176,7 @@ func (s *Store) ListTasks(agentID, status string) []TaskSummary {
 	return out
 }
 
-func (s *Store) GetTask(id string) (Task, bool) {
+func (s *Store) GetTask(id string) (model.Task, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, t := range s.state.Tasks {
@@ -190,27 +184,27 @@ func (s *Store) GetTask(id string) (Task, bool) {
 			return t.Clone(), true
 		}
 	}
-	return Task{}, false
+	return model.Task{}, false
 }
 
-func (s *Store) AddTask(t *Task) (Task, error) {
+func (s *Store) AddTask(t *model.Task) (model.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if t.CreatedAt.IsZero() {
 		t.CreatedAt = time.Now().UTC()
 	}
 	if t.Status == "" {
-		t.Status = TaskStatusQueued
+		t.Status = model.TaskStatusQueued
 	}
 	cp := t.Clone()
 	s.state.Tasks = append(s.state.Tasks, &cp)
 	if err := s.saveLocked(); err != nil {
-		return Task{}, err
+		return model.Task{}, err
 	}
 	return cp.Clone(), nil
 }
 
-func (s *Store) UpdateTask(id string, fn func(*Task) error) (Task, error) {
+func (s *Store) UpdateTask(id string, fn func(*model.Task) error) (model.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, t := range s.state.Tasks {
@@ -218,17 +212,17 @@ func (s *Store) UpdateTask(id string, fn func(*Task) error) (Task, error) {
 			continue
 		}
 		if err := fn(t); err != nil {
-			return Task{}, err
+			return model.Task{}, err
 		}
 		if err := s.saveLocked(); err != nil {
-			return Task{}, err
+			return model.Task{}, err
 		}
 		return t.Clone(), nil
 	}
-	return Task{}, errNotFound
+	return model.Task{}, ErrNotFound
 }
 
-func (s *Store) AppendEvent(taskID string, ev Event) (Event, Task, error) {
+func (s *Store) AppendEvent(taskID string, ev model.Event) (model.Event, model.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, t := range s.state.Tasks {
@@ -241,11 +235,11 @@ func (s *Store) AppendEvent(taskID string, ev Event) (Event, Task, error) {
 		}
 		t.Events = append(t.Events, ev)
 		if err := s.saveLocked(); err != nil {
-			return Event{}, Task{}, err
+			return model.Event{}, model.Task{}, err
 		}
 		return ev, t.Clone(), nil
 	}
-	return Event{}, Task{}, errNotFound
+	return model.Event{}, model.Task{}, ErrNotFound
 }
 
 func (s *Store) DeleteTask(id string) (bool, error) {
@@ -271,8 +265,8 @@ func (s *Store) MarkInterruptedTasks() {
 	changed := false
 	now := time.Now().UTC()
 	for _, t := range s.state.Tasks {
-		if t.Status == TaskStatusRunning {
-			t.Status = TaskStatusFailed
+		if t.Status == model.TaskStatusRunning {
+			t.Status = model.TaskStatusFailed
 			t.Error = "interrupted by orchestrator restart"
 			t.FinishedAt = &now
 			changed = true

@@ -1,10 +1,12 @@
-package main
+package api
 
 import (
 	"context"
 	"net/http"
 	"strings"
 	"testing"
+
+	"a3s/orchestrator/internal/model"
 )
 
 func TestAgentCRUDAndMasking(t *testing.T) {
@@ -33,7 +35,7 @@ func TestAgentCRUDAndMasking(t *testing.T) {
 		"extensions":       map[string]string{"ext": " v1 "},
 		"platform":         map[string]string{"os": "linux", "arch": "amd64"},
 	}
-	var created AgentView
+	var created model.AgentView
 	raw := api.requestJSON(http.MethodPost, "/api/v1/agents", create, nil, http.StatusCreated, &created)
 	if !strings.HasPrefix(created.ID, "agt_") {
 		t.Fatalf("id = %q", created.ID)
@@ -44,13 +46,13 @@ func TestAgentCRUDAndMasking(t *testing.T) {
 	if created.Image != "ghcr.io/example/adam:latest" {
 		t.Errorf("image = %q", created.Image)
 	}
-	if created.Status != AgentStatusStopped {
+	if created.Status != model.AgentStatusStopped {
 		t.Errorf("status = %q", created.Status)
 	}
 	if len(created.Entrypoint) != 3 || created.Entrypoint[0] != "tail" {
 		t.Errorf("entrypoint = %#v", created.Entrypoint)
 	}
-	if created.Env["CORALBRICKS_API_KEY"] != redactedEnvValue || created.Env["CUSTOM_TOKEN"] != redactedEnvValue {
+	if created.Env["CORALBRICKS_API_KEY"] != model.RedactedEnvValue || created.Env["CUSTOM_TOKEN"] != model.RedactedEnvValue {
 		t.Errorf("secrets not masked in create response: %#v", created.Env)
 	}
 	if created.Env["EDITOR"] != "nano" || created.Env["PLAIN"] != "visible" {
@@ -84,15 +86,15 @@ func TestAgentCRUDAndMasking(t *testing.T) {
 	}
 
 	var list struct {
-		Items []AgentView `json:"items"`
+		Items []model.AgentView `json:"items"`
 	}
 	api.requestJSON(http.MethodGet, "/api/v1/agents", nil, nil, http.StatusOK, &list)
-	if len(list.Items) != 1 || list.Items[0].Env["CORALBRICKS_API_KEY"] != redactedEnvValue {
+	if len(list.Items) != 1 || list.Items[0].Env["CORALBRICKS_API_KEY"] != model.RedactedEnvValue {
 		t.Fatalf("list response = %#v", list.Items)
 	}
-	var fetched AgentView
+	var fetched model.AgentView
 	api.requestJSON(http.MethodGet, "/api/v1/agents/"+created.ID, nil, nil, http.StatusOK, &fetched)
-	if fetched.Env["CUSTOM_TOKEN"] != redactedEnvValue {
+	if fetched.Env["CUSTOM_TOKEN"] != model.RedactedEnvValue {
 		t.Fatalf("get response did not mask token: %#v", fetched.Env)
 	}
 
@@ -103,13 +105,13 @@ func TestAgentCRUDAndMasking(t *testing.T) {
 		"systemPrompt":   "New prompt",
 		"image":          "ghcr.io/example/adam:v2",
 		"entrypoint":     []string{"/bin/sh"},
-		"env":            map[string]string{"CORALBRICKS_API_KEY": redactedEnvValue, "EDITOR": "vim", "NEW": "1"},
+		"env":            map[string]string{"CORALBRICKS_API_KEY": model.RedactedEnvValue, "EDITOR": "vim", "NEW": "1"},
 		"files":          []map[string]any{{"path": "/tmp/new.txt", "content": "new", "mode": "0o755"}},
 		"resourceLimits": map[string]string{"cpu": "2", "memory": "1Gi"},
 		"metadata":       map[string]string{"team": "core"},
 		"platform":       map[string]string{"os": "", "arch": ""},
 	}
-	var updated AgentView
+	var updated model.AgentView
 	api.requestJSON(http.MethodPatch, "/api/v1/agents/"+created.ID, patch, nil, http.StatusOK, &updated)
 	if updated.Name != "Adam 2" || updated.Role != "Reviewer" || updated.Description != "Updated" || updated.SystemPrompt != "New prompt" {
 		t.Errorf("patch did not apply fields: %+v", updated)
@@ -117,7 +119,7 @@ func TestAgentCRUDAndMasking(t *testing.T) {
 	if updated.Image != "ghcr.io/example/adam:v2" || len(updated.Entrypoint) != 1 || updated.Entrypoint[0] != "/bin/sh" {
 		t.Errorf("patch sandbox fields = %+v", updated)
 	}
-	if updated.Env["CORALBRICKS_API_KEY"] != redactedEnvValue || updated.Env["EDITOR"] != "vim" || updated.Env["NEW"] != "1" {
+	if updated.Env["CORALBRICKS_API_KEY"] != model.RedactedEnvValue || updated.Env["EDITOR"] != "vim" || updated.Env["NEW"] != "1" {
 		t.Errorf("patch env view = %#v", updated.Env)
 	}
 	if _, exists := updated.Env["CUSTOM_TOKEN"]; exists {
@@ -134,21 +136,21 @@ func TestAgentCRUDAndMasking(t *testing.T) {
 		t.Errorf("masked PATCH did not preserve stored secret: %#v", stored.Env)
 	}
 
-	var partial AgentView
+	var partial model.AgentView
 	api.requestJSON(http.MethodPatch, "/api/v1/agents/"+created.ID, map[string]any{"systemPrompt": "Only prompt"}, nil, http.StatusOK, &partial)
 	if partial.SystemPrompt != "Only prompt" || partial.Env["EDITOR"] != "vim" || partial.Description != "Updated" {
 		t.Errorf("partial patch changed unrelated fields: %+v", partial)
 	}
 
-	var viaPut AgentView
+	var viaPut model.AgentView
 	api.requestJSON(http.MethodPut, "/api/v1/agents/"+created.ID+"/config", map[string]any{"description": "via put"}, nil, http.StatusOK, &viaPut)
 	if viaPut.Description != "via put" || viaPut.SystemPrompt != "Only prompt" {
 		t.Errorf("PUT config = %+v", viaPut)
 	}
 
 	// Invalid PATCHes.
-	api.expectError(http.MethodPatch, "/api/v1/agents/"+created.ID, map[string]any{"env": map[string]string{"EDITOR": redactedEnvValue}}, nil, http.StatusBadRequest, "VALIDATION_ERROR", "cannot use the redacted placeholder")
-	api.expectError(http.MethodPatch, "/api/v1/agents/"+created.ID, map[string]any{"env": map[string]string{"NEW_TOKEN": redactedEnvValue}}, nil, http.StatusBadRequest, "VALIDATION_ERROR", "has no stored value")
+	api.expectError(http.MethodPatch, "/api/v1/agents/"+created.ID, map[string]any{"env": map[string]string{"EDITOR": model.RedactedEnvValue}}, nil, http.StatusBadRequest, "VALIDATION_ERROR", "cannot use the redacted placeholder")
+	api.expectError(http.MethodPatch, "/api/v1/agents/"+created.ID, map[string]any{"env": map[string]string{"NEW_TOKEN": model.RedactedEnvValue}}, nil, http.StatusBadRequest, "VALIDATION_ERROR", "has no stored value")
 	api.expectError(http.MethodPatch, "/api/v1/agents/"+created.ID, map[string]any{"name": "   "}, nil, http.StatusBadRequest, "VALIDATION_ERROR", "name cannot be empty")
 	api.expectError(http.MethodPatch, "/api/v1/agents/"+created.ID, map[string]any{"image": "  "}, nil, http.StatusBadRequest, "VALIDATION_ERROR", "image cannot be empty")
 	api.expectError(http.MethodPatch, "/api/v1/agents/missing", map[string]any{"description": "x"}, nil, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
@@ -181,7 +183,7 @@ func TestAgentCreateValidation(t *testing.T) {
 		{"invalid json", "{", http.StatusBadRequest, "INVALID_JSON", "Invalid request body"},
 		{"missing name", map[string]any{"image": "img"}, http.StatusBadRequest, "VALIDATION_ERROR", "name is required"},
 		{"missing image", map[string]any{"name": "A"}, http.StatusBadRequest, "VALIDATION_ERROR", "image is required"},
-		{"redacted env on create", map[string]any{"name": "A", "image": "img", "env": map[string]string{"API_KEY": redactedEnvValue}}, http.StatusBadRequest, "VALIDATION_ERROR", "cannot use the redacted placeholder"},
+		{"redacted env on create", map[string]any{"name": "A", "image": "img", "env": map[string]string{"API_KEY": model.RedactedEnvValue}}, http.StatusBadRequest, "VALIDATION_ERROR", "cannot use the redacted placeholder"},
 		{"empty file path", map[string]any{"name": "A", "image": "img", "files": []map[string]any{{"path": "  ", "content": "x"}}}, http.StatusBadRequest, "VALIDATION_ERROR", "file path is required"},
 		{"file path escape", map[string]any{"name": "A", "image": "img", "files": []map[string]any{{"path": "../../etc/passwd", "content": "x"}}}, http.StatusBadRequest, "VALIDATION_ERROR", "escapes /workspace"},
 		{"bad file mode digits", map[string]any{"name": "A", "image": "img", "files": []map[string]any{{"path": "/tmp/x", "content": "x", "mode": "648"}}}, http.StatusBadRequest, "VALIDATION_ERROR", "must contain only octal permission digits"},
@@ -197,7 +199,7 @@ func TestAgentCreateValidation(t *testing.T) {
 	body := valid()
 	body["files"] = []map[string]any{{"path": "scripts/run.sh", "content": "echo hi"}}
 	body["platform"] = map[string]string{"os": "  ", "arch": ""}
-	var view AgentView
+	var view model.AgentView
 	api.requestJSON(http.MethodPost, "/api/v1/agents", body, nil, http.StatusCreated, &view)
 	if len(view.Files) != 1 || view.Files[0].Mode != "" || view.Platform != nil {
 		t.Fatalf("valid edge case response = %+v", view)
@@ -211,8 +213,8 @@ func TestAgentShellAndExecValidation(t *testing.T) {
 	api.expectError(http.MethodGet, "/api/v1/agents/"+agent.ID+"/shell", nil, nil, http.StatusConflict, "AGENT_NOT_RUNNING", "Start the agent sandbox")
 	api.expectError(http.MethodGet, "/api/v1/agents/missing/shell", nil, nil, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
 
-	if _, err := api.store.UpdateAgent(agent.ID, func(a *Agent) error {
-		a.Status = AgentStatusRunning
+	if _, err := api.store.UpdateAgent(agent.ID, func(a *model.Agent) error {
+		a.Status = model.AgentStatusRunning
 		a.SandboxID = "sb-123"
 		return nil
 	}); err != nil {
@@ -248,9 +250,9 @@ func TestAgentShellAndExecValidation(t *testing.T) {
 	// Start/stop error and no-sandbox stop paths do not require a live OpenSandbox.
 	api.expectError(http.MethodPost, "/api/v1/agents/missing/start", nil, nil, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
 	api.expectError(http.MethodPost, "/api/v1/agents/missing/stop", nil, nil, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
-	var stopped AgentView
+	var stopped model.AgentView
 	api.requestJSON(http.MethodPost, "/api/v1/agents/"+agent.ID+"/stop", nil, nil, http.StatusOK, &stopped)
-	if stopped.Status != AgentStatusStopped || stopped.SandboxID != "" {
+	if stopped.Status != model.AgentStatusStopped || stopped.SandboxID != "" {
 		t.Errorf("stop response = %+v", stopped)
 	}
 }

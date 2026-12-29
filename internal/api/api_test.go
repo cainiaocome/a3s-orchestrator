@@ -1,4 +1,4 @@
-package main
+package api
 
 import (
 	"bufio"
@@ -12,20 +12,26 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"a3s/orchestrator/internal/backend"
+	"a3s/orchestrator/internal/config"
+	"a3s/orchestrator/internal/hub"
+	"a3s/orchestrator/internal/model"
+	"a3s/orchestrator/internal/store"
 )
 
 type testAPI struct {
 	t     *testing.T
-	cfg   Config
-	store *Store
-	hub   *Hub
-	orch  *Orchestrator
+	cfg   config.Config
+	store *store.Store
+	hub   *hub.Hub
+	orch  *backend.Orchestrator
 	srv   *httptest.Server
 }
 
-func newTestAPI(t *testing.T, mutate func(*Config)) *testAPI {
+func newTestAPI(t *testing.T, mutate func(*config.Config)) *testAPI {
 	t.Helper()
-	cfg := Config{
+	cfg := config.Config{
 		Addr:                "127.0.0.1:0",
 		StatePath:           filepath.Join(t.TempDir(), "state.json"),
 		APIKey:              "test-key",
@@ -37,12 +43,12 @@ func newTestAPI(t *testing.T, mutate func(*Config)) *testAPI {
 	if mutate != nil {
 		mutate(&cfg)
 	}
-	store, err := NewStore(cfg.StatePath)
+	store, err := store.NewStore(cfg.StatePath)
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	hub := NewHub()
-	orch := NewOrchestrator(cfg, store, hub)
+	hub := hub.NewHub()
+	orch := backend.NewOrchestrator(cfg, store, hub)
 	server := NewServer(cfg, store, orch, hub)
 	srv := httptest.NewServer(server.Handler())
 	t.Cleanup(func() {
@@ -133,16 +139,16 @@ func (a *testAPI) expectError(method, path string, body any, headers map[string]
 	}
 }
 
-func (a *testAPI) createAgent(body map[string]any) AgentView {
+func (a *testAPI) createAgent(body map[string]any) model.AgentView {
 	a.t.Helper()
-	var view AgentView
+	var view model.AgentView
 	a.requestJSON(http.MethodPost, "/api/v1/agents", body, nil, http.StatusCreated, &view)
 	return view
 }
 
-func (a *testAPI) createTask(agentID, prompt string) Task {
+func (a *testAPI) createTask(agentID, prompt string) model.Task {
 	a.t.Helper()
-	var task Task
+	var task model.Task
 	body := map[string]any{"prompt": prompt}
 	if agentID != "" {
 		body["agentId"] = agentID
@@ -212,7 +218,7 @@ func TestWebUIAndFallbackRoutes(t *testing.T) {
 }
 
 func TestAuthentication(t *testing.T) {
-	api := newTestAPI(t, func(cfg *Config) { cfg.APIKey = "s3cret-key" })
+	api := newTestAPI(t, func(cfg *config.Config) { cfg.APIKey = "s3cret-key" })
 
 	api.expectError(http.MethodGet, "/api/v1/overview", nil, map[string]string{}, http.StatusUnauthorized, "UNAUTHORIZED", "Invalid or missing API key")
 	api.expectError(http.MethodGet, "/api/v1/overview", nil, map[string]string{"X-API-Key": "wrong"}, http.StatusUnauthorized, "UNAUTHORIZED", "Invalid or missing API key")
@@ -250,7 +256,7 @@ func TestAuthentication(t *testing.T) {
 }
 
 func TestAuthenticationDisabled(t *testing.T) {
-	api := newTestAPI(t, func(cfg *Config) { cfg.APIKey = "" })
+	api := newTestAPI(t, func(cfg *config.Config) { cfg.APIKey = "" })
 	var overview Overview
 	api.requestJSON(http.MethodGet, "/api/v1/overview", nil, map[string]string{}, http.StatusOK, &overview)
 	if overview.Version != "0.1.0" {
@@ -259,7 +265,7 @@ func TestAuthenticationDisabled(t *testing.T) {
 }
 
 func TestOverviewStatsAndRecentLimit(t *testing.T) {
-	api := newTestAPI(t, func(cfg *Config) { cfg.MaxParallel = 7 })
+	api := newTestAPI(t, func(cfg *config.Config) { cfg.MaxParallel = 7 })
 
 	adam := api.createAgent(map[string]any{
 		"name": "Adam", "image": "example/adam:latest",
@@ -267,14 +273,14 @@ func TestOverviewStatsAndRecentLimit(t *testing.T) {
 	})
 	atlas := api.createAgent(map[string]any{"name": "Atlas", "image": "example/atlas:latest"})
 
-	if _, err := api.store.UpdateAgent(adam.ID, func(a *Agent) error {
-		a.Status = AgentStatusRunning
+	if _, err := api.store.UpdateAgent(adam.ID, func(a *model.Agent) error {
+		a.Status = model.AgentStatusRunning
 		return nil
 	}); err != nil {
 		t.Fatalf("update adam: %v", err)
 	}
-	if _, err := api.store.UpdateAgent(atlas.ID, func(a *Agent) error {
-		a.Status = AgentStatusError
+	if _, err := api.store.UpdateAgent(atlas.ID, func(a *model.Agent) error {
+		a.Status = model.AgentStatusError
 		a.LastError = "sandbox failed"
 		return nil
 	}); err != nil {
@@ -283,20 +289,20 @@ func TestOverviewStatsAndRecentLimit(t *testing.T) {
 
 	base := time.Now().UTC().Add(-time.Hour)
 	statuses := []string{
-		TaskStatusQueued, TaskStatusRunning, TaskStatusCompleted, TaskStatusFailed,
-		TaskStatusCompleted, TaskStatusCompleted, TaskStatusCompleted, TaskStatusCompleted,
-		TaskStatusCompleted, TaskStatusCompleted,
+		model.TaskStatusQueued, model.TaskStatusRunning, model.TaskStatusCompleted, model.TaskStatusFailed,
+		model.TaskStatusCompleted, model.TaskStatusCompleted, model.TaskStatusCompleted, model.TaskStatusCompleted,
+		model.TaskStatusCompleted, model.TaskStatusCompleted,
 	}
 	for i, status := range statuses {
-		task := &Task{
-			ID:        newID("tsk"),
+		task := &model.Task{
+			ID:        model.NewID("tsk"),
 			Title:     "Over view task",
 			Prompt:    "prompt",
 			AgentID:   adam.ID,
 			AgentName: adam.Name,
 			Status:    status,
 			CreatedAt: base.Add(time.Duration(i) * time.Minute),
-			Usage: Usage{
+			Usage: model.Usage{
 				Input:       10 + i,
 				Output:      5 + i,
 				CacheRead:   1,
@@ -346,14 +352,14 @@ func TestOverviewStatsAndRecentLimit(t *testing.T) {
 		t.Errorf("agents len = %d, want 2", len(got.Agents))
 	}
 	for _, a := range got.Agents {
-		if a.ID == adam.ID && a.Env["CORALBRICKS_API_KEY"] != redactedEnvValue {
+		if a.ID == adam.ID && a.Env["CORALBRICKS_API_KEY"] != model.RedactedEnvValue {
 			t.Errorf("overview leaked/served unmasked API key: %q", a.Env["CORALBRICKS_API_KEY"])
 		}
 	}
 }
 
 func TestSSEStream(t *testing.T) {
-	api := newTestAPI(t, func(cfg *Config) { cfg.APIKey = "sse-key" })
+	api := newTestAPI(t, func(cfg *config.Config) { cfg.APIKey = "sse-key" })
 	api.expectError(http.MethodGet, "/api/v1/events", nil, map[string]string{}, http.StatusUnauthorized, "UNAUTHORIZED", "")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

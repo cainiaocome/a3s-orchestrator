@@ -1,9 +1,21 @@
-package main
+package model
 
 import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
 	"strings"
 	"time"
 )
+
+// NewID returns a short random identifier with the given prefix.
+func NewID(prefix string) string {
+	b := make([]byte, 6)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Sprintf("%s_%d", prefix, time.Now().UnixNano())
+	}
+	return prefix + "_" + hex.EncodeToString(b)
+}
 
 const (
 	AgentStatusStopped  = "stopped"
@@ -81,9 +93,10 @@ type AgentView struct {
 	LastActiveAt     *time.Time        `json:"lastActiveAt,omitempty"`
 }
 
-const redactedEnvValue = "********"
+const RedactedEnvValue = "********"
 
-func isSensitiveEnvKey(key string) bool {
+// IsSensitiveEnvKey is a shared model helper.
+func IsSensitiveEnvKey(key string) bool {
 	k := strings.ToUpper(strings.TrimSpace(key))
 	if k == "" {
 		return false
@@ -96,14 +109,15 @@ func isSensitiveEnvKey(key string) bool {
 	return strings.HasSuffix(k, "_KEY") || strings.HasSuffix(k, "_AUTH")
 }
 
-func maskEnv(in map[string]string) map[string]string {
+// MaskEnv is a shared model helper.
+func MaskEnv(in map[string]string) map[string]string {
 	if in == nil {
 		return nil
 	}
 	out := make(map[string]string, len(in))
 	for k, v := range in {
-		if isSensitiveEnvKey(k) && v != "" {
-			out[k] = redactedEnvValue
+		if IsSensitiveEnvKey(k) && v != "" {
+			out[k] = RedactedEnvValue
 		} else {
 			out[k] = v
 		}
@@ -111,7 +125,8 @@ func maskEnv(in map[string]string) map[string]string {
 	return out
 }
 
-func copyStringMap(in map[string]string) map[string]string {
+// CopyStringMap is a shared model helper.
+func CopyStringMap(in map[string]string) map[string]string {
 	if in == nil {
 		return nil
 	}
@@ -122,21 +137,24 @@ func copyStringMap(in map[string]string) map[string]string {
 	return out
 }
 
-func copyStrings(in []string) []string {
+// CopyStrings is a shared model helper.
+func CopyStrings(in []string) []string {
 	if in == nil {
 		return nil
 	}
 	return append([]string(nil), in...)
 }
 
-func copyAgentFiles(in []AgentFile) []AgentFile {
+// CopyAgentFiles is a shared model helper.
+func CopyAgentFiles(in []AgentFile) []AgentFile {
 	if in == nil {
 		return nil
 	}
 	return append([]AgentFile(nil), in...)
 }
 
-func copyPlatform(in *AgentPlatform) *AgentPlatform {
+// CopyPlatform is a shared model helper.
+func CopyPlatform(in *AgentPlatform) *AgentPlatform {
 	if in == nil {
 		return nil
 	}
@@ -152,14 +170,14 @@ func (a Agent) View() AgentView {
 		Description:      a.Description,
 		SystemPrompt:     a.SystemPrompt,
 		Image:            a.Image,
-		Entrypoint:       copyStrings(a.Entrypoint),
-		Env:              maskEnv(a.Env),
-		Files:            copyAgentFiles(a.Files),
-		ResourceLimits:   copyStringMap(a.ResourceLimits),
-		ResourceRequests: copyStringMap(a.ResourceRequests),
-		Metadata:         copyStringMap(a.Metadata),
-		Extensions:       copyStringMap(a.Extensions),
-		Platform:         copyPlatform(a.Platform),
+		Entrypoint:       CopyStrings(a.Entrypoint),
+		Env:              MaskEnv(a.Env),
+		Files:            CopyAgentFiles(a.Files),
+		ResourceLimits:   CopyStringMap(a.ResourceLimits),
+		ResourceRequests: CopyStringMap(a.ResourceRequests),
+		Metadata:         CopyStringMap(a.Metadata),
+		Extensions:       CopyStringMap(a.Extensions),
+		Platform:         CopyPlatform(a.Platform),
 		Status:           a.Status,
 		SandboxID:        a.SandboxID,
 		LastError:        a.LastError,
@@ -170,14 +188,14 @@ func (a Agent) View() AgentView {
 }
 
 func (a Agent) Clone() Agent {
-	a.Entrypoint = copyStrings(a.Entrypoint)
-	a.Env = copyStringMap(a.Env)
-	a.Files = copyAgentFiles(a.Files)
-	a.ResourceLimits = copyStringMap(a.ResourceLimits)
-	a.ResourceRequests = copyStringMap(a.ResourceRequests)
-	a.Metadata = copyStringMap(a.Metadata)
-	a.Extensions = copyStringMap(a.Extensions)
-	a.Platform = copyPlatform(a.Platform)
+	a.Entrypoint = CopyStrings(a.Entrypoint)
+	a.Env = CopyStringMap(a.Env)
+	a.Files = CopyAgentFiles(a.Files)
+	a.ResourceLimits = CopyStringMap(a.ResourceLimits)
+	a.ResourceRequests = CopyStringMap(a.ResourceRequests)
+	a.Metadata = CopyStringMap(a.Metadata)
+	a.Extensions = CopyStringMap(a.Extensions)
+	a.Platform = CopyPlatform(a.Platform)
 	return a
 }
 

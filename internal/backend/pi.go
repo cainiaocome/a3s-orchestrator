@@ -1,13 +1,15 @@
-package main
+package backend
 
 import (
 	"encoding/json"
 	"strings"
+
+	"a3s/orchestrator/internal/model"
 )
 
 type piRunState struct {
 	finalText string
-	usage     Usage
+	usage     model.Usage
 }
 
 func toInt(v any) int {
@@ -47,11 +49,11 @@ func getMap(m map[string]any, key string) map[string]any {
 	return nil
 }
 
-func usageFromMap(m map[string]any) Usage {
+func usageFromMap(m map[string]any) model.Usage {
 	if m == nil {
-		return Usage{}
+		return model.Usage{}
 	}
-	u := Usage{
+	u := model.Usage{
 		Input:       toInt(m["input"]),
 		Output:      toInt(m["output"]),
 		CacheRead:   toInt(m["cacheRead"]),
@@ -67,7 +69,7 @@ func usageFromMap(m map[string]any) Usage {
 	return u
 }
 
-func addUsage(a *Usage, b Usage) {
+func addUsage(a *model.Usage, b model.Usage) {
 	a.Input += b.Input
 	a.Output += b.Output
 	a.CacheRead += b.CacheRead
@@ -165,7 +167,7 @@ func (o *Orchestrator) handlePiLine(taskID string, st *piRunState, line string) 
 	}
 	var ev map[string]any
 	if err := json.Unmarshal([]byte(line), &ev); err != nil {
-		o.appendTaskEvent(taskID, Event{Type: "log", Text: truncateString(line, 4000)})
+		o.appendTaskEvent(taskID, model.Event{Type: "log", Text: truncateString(line, 4000)})
 		return
 	}
 	typ, _ := ev["type"].(string)
@@ -205,10 +207,10 @@ func (o *Orchestrator) handlePiLine(taskID string, st *piRunState, line string) 
 		}
 		text, thinking := extractMessageContent(msg["content"])
 		if thinking != "" {
-			o.appendTaskEvent(taskID, Event{Type: "thinking", Text: truncateString(thinking, 12000)})
+			o.appendTaskEvent(taskID, model.Event{Type: "thinking", Text: truncateString(thinking, 12000)})
 		}
 		if text != "" {
-			o.appendTaskEvent(taskID, Event{Type: "assistant", Text: truncateString(text, 30000)})
+			o.appendTaskEvent(taskID, model.Event{Type: "assistant", Text: truncateString(text, 30000)})
 			st.finalText = text
 		}
 		if usage := getMap(msg, "usage"); usage != nil {
@@ -216,13 +218,13 @@ func (o *Orchestrator) handlePiLine(taskID string, st *piRunState, line string) 
 		}
 		if stopReason, _ := msg["stopReason"].(string); stopReason == "error" {
 			if errMsg, _ := msg["errorMessage"].(string); errMsg != "" {
-				o.appendTaskEvent(taskID, Event{Type: "error", Text: errMsg})
+				o.appendTaskEvent(taskID, model.Event{Type: "error", Text: errMsg})
 			}
 		}
 	case "tool_execution_start":
 		toolName, _ := ev["toolName"].(string)
 		toolID, _ := ev["toolCallId"].(string)
-		o.appendTaskEvent(taskID, Event{
+		o.appendTaskEvent(taskID, model.Event{
 			Type:     "tool_start",
 			ToolName: toolName,
 			ToolID:   toolID,
@@ -233,7 +235,7 @@ func (o *Orchestrator) handlePiLine(taskID string, st *piRunState, line string) 
 		toolID, _ := ev["toolCallId"].(string)
 		isErr, _ := ev["isError"].(bool)
 		duration := int64(toInt(ev["durationMs"]))
-		evt := Event{
+		evt := model.Event{
 			Type:       "tool_result",
 			ToolName:   toolName,
 			ToolID:     toolID,
@@ -246,26 +248,26 @@ func (o *Orchestrator) handlePiLine(taskID string, st *piRunState, line string) 
 		attempt := toInt(ev["attempt"])
 		maxAttempts := toInt(ev["maxAttempts"])
 		errMsg, _ := ev["errorMessage"].(string)
-		o.appendTaskEvent(taskID, Event{
+		o.appendTaskEvent(taskID, model.Event{
 			Type: "status",
 			Text: "Retrying provider request (" + itoa(attempt) + "/" + itoa(maxAttempts) + "): " + errMsg,
 		})
 	case "auto_retry_end":
 		if success, _ := ev["success"].(bool); !success {
 			if finalErr, _ := ev["finalError"].(string); finalErr != "" {
-				o.appendTaskEvent(taskID, Event{Type: "error", Text: finalErr})
+				o.appendTaskEvent(taskID, model.Event{Type: "error", Text: finalErr})
 			}
 		}
 	case "compaction_start":
 		reason, _ := ev["reason"].(string)
-		o.appendTaskEvent(taskID, Event{Type: "status", Text: "Compacting session context (" + reason + ")"})
+		o.appendTaskEvent(taskID, model.Event{Type: "status", Text: "Compacting session context (" + reason + ")"})
 	case "compaction_end":
 		if errMsg, _ := ev["errorMessage"].(string); errMsg != "" {
-			o.appendTaskEvent(taskID, Event{Type: "error", Text: errMsg})
+			o.appendTaskEvent(taskID, model.Event{Type: "error", Text: errMsg})
 		}
 	case "error":
 		if errMsg, _ := ev["errorMessage"].(string); errMsg != "" {
-			o.appendTaskEvent(taskID, Event{Type: "error", Text: errMsg})
+			o.appendTaskEvent(taskID, model.Event{Type: "error", Text: errMsg})
 		}
 	case "session":
 		// Session header; nothing to display.
@@ -274,7 +276,7 @@ func (o *Orchestrator) handlePiLine(taskID string, st *piRunState, line string) 
 	default:
 		// Keep unknown event types out of the transcript unless they carry an error.
 		if errMsg, _ := ev["errorMessage"].(string); errMsg != "" {
-			o.appendTaskEvent(taskID, Event{Type: "error", Text: errMsg})
+			o.appendTaskEvent(taskID, model.Event{Type: "error", Text: errMsg})
 		}
 	}
 }

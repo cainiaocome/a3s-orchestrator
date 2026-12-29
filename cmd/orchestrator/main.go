@@ -9,19 +9,25 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"a3s/orchestrator/internal/api"
+	"a3s/orchestrator/internal/backend"
+	"a3s/orchestrator/internal/config"
+	"a3s/orchestrator/internal/hub"
+	"a3s/orchestrator/internal/store"
 )
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.LUTC)
-	cfg := LoadConfig()
-	store, err := NewStore(cfg.StatePath)
+	cfg := config.LoadConfig()
+	st, err := store.NewStore(cfg.StatePath)
 	if err != nil {
 		log.Fatalf("state: %v", err)
 	}
-	hub := NewHub()
-	orch := NewOrchestrator(cfg, store, hub)
+	h := hub.NewHub()
+	orch := backend.NewOrchestrator(cfg, st, h)
 	orch.Start()
-	server := NewServer(cfg, store, orch, hub)
+	server := api.NewServer(cfg, st, orch, h)
 
 	httpServer := &http.Server{
 		Addr:              cfg.Addr,

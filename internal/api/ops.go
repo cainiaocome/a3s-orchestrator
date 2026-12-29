@@ -1,4 +1,4 @@
-package main
+package api
 
 import (
 	"context"
@@ -9,6 +9,9 @@ import (
 	"time"
 
 	opensandbox "github.com/alibaba/OpenSandbox/sdks/sandbox/go"
+
+	"a3s/orchestrator/internal/backend"
+	"a3s/orchestrator/internal/model"
 )
 
 type execInput struct {
@@ -91,7 +94,7 @@ func (s *Server) handleAgentExec(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), timeout+10*time.Second)
 	defer cancel()
 
-	sb, err := s.orch.ensureSandbox(ctx, agent)
+	sb, err := s.orch.EnsureSandbox(ctx, agent)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "SANDBOX_UNAVAILABLE", err.Error())
 		return
@@ -116,7 +119,7 @@ func (s *Server) handleAgentExec(w http.ResponseWriter, r *http.Request) {
 	req := opensandbox.RunCommandRequest{
 		Cwd:     cwd,
 		Timeout: timeout.Milliseconds(),
-		Envs:    agentBaseEnv(agent),
+		Envs:    backend.AgentBaseEnv(agent),
 	}
 	if len(in.Argv) > 0 {
 		req.Argv = in.Argv
@@ -148,7 +151,7 @@ func (s *Server) handleAgentShell(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
 		return
 	}
-	if agent.SandboxID == "" || agent.Status != AgentStatusRunning {
+	if agent.SandboxID == "" || agent.Status != model.AgentStatusRunning {
 		writeError(w, http.StatusConflict, "AGENT_NOT_RUNNING", "Start the agent sandbox before opening a shell")
 		return
 	}

@@ -12,11 +12,29 @@ one-shot sandbox commands and container shell discovery, and serves the embedded
 
 ```text
 .
-├── *.go                      Go orchestrator service (HTTP API, scheduler, OpenSandbox client)
-├── *_test.go                 Go HTTP API and helper tests
-├── Dockerfile
-├── go.mod / go.sum
+├── cmd/
+│   └── orchestrator/
+│       └── main.go           Process entrypoint, HTTP server setup and signal handling
+├── internal/
+│   ├── api/                  HTTP handlers, auth, web asset serving and API tests
+│   │   ├── server.go         Router, middleware, auth, health, overview and SSE
+│   │   ├── agents.go         Agent CRUD, config validation and lifecycle endpoints
+│   │   ├── tasks.go          Task, message/steering and cancellation endpoints
+│   │   ├── ops.go            One-shot exec and container shell endpoints
+│   │   ├── web.go            Embedded SPA serving and fallback routing
+│   │   ├── api_test.go       Core API, auth, overview and SSE tests
+│   │   ├── agents_test.go    Agent API tests
+│   │   └── tasks_test.go     Task API and steering tests
+│   ├── backend/              Orchestrator runtime (scheduler and OpenSandbox client)
+│   │   ├── orchestrator.go   Scheduler, lifecycle, dispatch and task execution
+│   │   ├── sandbox.go        Sandbox creation, files, env and config diffing
+│   │   └── pi.go             Pi JSON event parsing and usage accounting
+│   ├── config/               Environment configuration loader
+│   ├── hub/                  In-process SSE fanout
+│   ├── model/                Shared domain types and masking helpers
+│   └── store/                JSON-file state store
 ├── ui/                       Everything browser-related (Node tooling lives only here)
+│   ├── embed.go              Go embed shim for public assets
 │   ├── public/               Runtime web cockpit assets embedded into the Go binary
 │   │   ├── index.html
 │   │   ├── app.js
@@ -26,11 +44,15 @@ one-shot sandbox commands and container shell discovery, and serves the embedded
 │   ├── package.json
 │   ├── package-lock.json
 │   └── playwright.config.js
+├── Dockerfile
+├── go.mod / go.sum
 └── .github/workflows/        CI and container image publishing
 ```
 
-The Go service embeds only `ui/public/`; Node modules, Playwright tests and test configs
-are never included in the binary or container image.
+The Go service entrypoint is `cmd/orchestrator`, with API code in `internal/api` and the
+runtime backend in `internal/backend`. The only embedded assets are `ui/public/`;
+`ui/embed.go` exists only to satisfy Go's `embed` package locality rules. Node modules,
+Playwright tests and test configs are never included in the binary or container image.
 
 ## Image
 
@@ -48,8 +70,8 @@ go vet ./...
 go test ./...
 ```
 
-The Go tests in `api_test.go`, `agents_api_test.go` and `tasks_api_test.go` exercise the
-HTTP API with an in-process test server and temporary state file. They cover auth,
+The Go tests in `internal/api/` exercise the HTTP API with an in-process test server and
+temporary state file. They cover auth,
 agent CRUD/validation/masking, files and env patches, task lifecycle, messages/steering,
 overview stats, SSE streaming, web asset serving and SPA fallback routes.
 

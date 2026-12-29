@@ -1,0 +1,247 @@
+package api
+
+import (
+	"crypto/subtle"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"a3s/orchestrator/internal/backend"
+	"a3s/orchestrator/internal/config"
+	"a3s/orchestrator/internal/hub"
+	"a3s/orchestrator/internal/model"
+	"a3s/orchestrator/internal/store"
+)
+
+type Server struct {
+	cfg   config.Config
+	store *store.Store
+	orch  *backend.Orchestrator
+	hub   *hub.Hub
+}
+
+func NewServer(cfg config.Config, store *store.Store, orch *backend.Orchestrator, hub *hub.Hub) *Server {
+	return &Server{cfg: cfg, store: store, orch: orch, hub: hub}
+}
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", s.handleHealth)
+	mux.HandleFunc("GET /api/v1/overview", s.auth(s.handleOverview))
+	mux.HandleFunc("GET /api/v1/events", s.auth(s.handleEvents))
+
+	mux.HandleFunc("GET /api/v1/agents", s.auth(s.handleListAgents))
+	mux.HandleFunc("POST /api/v1/agents", s.auth(s.handleCreateAgent))
+	mux.HandleFunc("GET /api/v1/agents/{id}", s.auth(s.handleGetAgent))
+	mux.HandleFunc("PATCH /api/v1/agents/{id}", s.auth(s.handleUpdateAgent))
+	mux.HandleFunc("PUT /api/v1/agents/{id}/config", s.auth(s.handleUpdateAgent))
+	mux.HandleFunc("DELETE /api/v1/agents/{id}", s.auth(s.handleDeleteAgent))
+	mux.HandleFunc("POST /api/v1/agents/{id}/start", s.auth(s.handleStartAgent))
+	mux.HandleFunc("POST /api/v1/agents/{id}/stop", s.auth(s.handleStopAgent))
+	mux.HandleFunc("POST /api/v1/agents/{id}/messages", s.auth(s.handleAgentMessage))
+	mux.HandleFunc("POST /api/v1/agents/{id}/exec", s.auth(s.handleAgentExec))
+	mux.HandleFunc("GET /api/v1/agents/{id}/shell", s.auth(s.handleAgentShell))
+	mux.HandleFunc("POST /api/v1/agents/{id}/tasks", s.auth(s.handleCreateAgentTask))
+
+	mux.HandleFunc("GET /api/v1/tasks", s.auth(s.handleListTasks))
+	mux.HandleFunc("POST /api/v1/tasks", s.auth(s.handleCreateTask))
+	mux.HandleFunc("GET /api/v1/tasks/{id}", s.auth(s.handleGetTask))
+	mux.HandleFunc("DELETE /api/v1/tasks/{id}", s.auth(s.handleDeleteTask))
+	mux.HandleFunc("POST /api/v1/tasks/{id}/cancel", s.auth(s.handleCancelTask))
+	mux.HandleFunc("GET /api/v1/tasks/{id}/events", s.auth(s.handleTaskEvents))
+
+	mux.HandleFunc("/", s.handleWeb)
+	return loggingMiddleware(mux)
+}
+
+func loggingMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w, status: 200}
+		next.ServeHTTP(sw, r)
+		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/health" {
+			log.Printf("%s %s -> %d (%s)", r.Method, r.URL.Path, sw.status, time.Since(start).Round(time.Millisecond))
+		}
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.cfg.APIKey == "" {
+			next(w, r)
+			return
+		}
+		key := strings.TrimSpace(r.Header.Get("X-API-Key"))
+		if key == "" {
+			auth := r.Header.Get("Authorization")
+			if len(auth) > 7 && strings.EqualFold(auth[:7], "Bearer ") {
+				key = strings.TrimSpace(auth[7:])
+			}
+		}
+		if key == "" && r.Method == http.MethodGet {
+			key = strings.TrimSpace(r.URL.Query().Get("api_key"))
+		}
+		if subtle.ConstantTimeCompare([]byte(key), []byte(s.cfg.APIKey)) != 1 {
+			writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Invalid or missing API key. Send X-API-Key or Authorization: Bearer.")
+			return
+		}
+		next(w, r)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, map[string]string{"code": code, "message": message})
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(dst); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body: "+err.Error())
+		return false
+	}
+	return true
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":  "ok",
+		"service": "a3s-orchestrator",
+		"version": "0.1.0",
+		"time":    time.Now().UTC(),
+	})
+}
+
+type OverviewStats struct {
+	AgentsTotal    int     `json:"agentsTotal"`
+	AgentsRunning  int     `json:"agentsRunning"`
+	AgentsError    int     `json:"agentsError"`
+	TasksTotal     int     `json:"tasksTotal"`
+	TasksActive    int     `json:"tasksActive"`
+	TasksQueued    int     `json:"tasksQueued"`
+	TasksRunning   int     `json:"tasksRunning"`
+	TasksCompleted int     `json:"tasksCompleted"`
+	TasksFailed    int     `json:"tasksFailed"`
+	TotalTokens    int     `json:"totalTokens"`
+	TotalCost      float64 `json:"totalCost"`
+}
+
+type Overview struct {
+	Version     string              `json:"version"`
+	Stats       OverviewStats       `json:"stats"`
+	Agents      []model.AgentView   `json:"agents"`
+	RecentTasks []model.TaskSummary `json:"recentTasks"`
+	MaxParallel int                 `json:"maxParallel"`
+}
+
+func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
+	agents := s.store.ListAgents()
+	tasks := s.store.ListTasks("", "")
+	stats := OverviewStats{AgentsTotal: len(agents), TasksTotal: len(tasks)}
+	for _, a := range agents {
+		switch a.Status {
+		case model.AgentStatusRunning:
+			stats.AgentsRunning++
+		case model.AgentStatusError:
+			stats.AgentsError++
+		}
+	}
+	for _, t := range tasks {
+		switch t.Status {
+		case model.TaskStatusQueued:
+			stats.TasksQueued++
+		case model.TaskStatusRunning:
+			stats.TasksRunning++
+		case model.TaskStatusCompleted:
+			stats.TasksCompleted++
+		case model.TaskStatusFailed:
+			stats.TasksFailed++
+		}
+		stats.TotalTokens += t.Usage.TotalTokens
+		stats.TotalCost += t.Usage.Cost
+	}
+	stats.TasksActive = stats.TasksQueued + stats.TasksRunning
+	recent := tasks
+	if len(recent) > 8 {
+		recent = recent[:8]
+	}
+	writeJSON(w, http.StatusOK, Overview{
+		Version:     "0.1.0",
+		Stats:       stats,
+		Agents:      agents,
+		RecentTasks: recent,
+		MaxParallel: s.cfg.MaxParallel,
+	})
+}
+
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, "STREAM_UNAVAILABLE", "Streaming is not supported")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	ch := s.hub.Subscribe()
+	defer s.hub.Unsubscribe(ch)
+	fmt.Fprintf(w, "data: {\"type\":\"connected\",\"data\":{\"time\":%q}}\n\n", time.Now().UTC().Format(time.RFC3339))
+	flusher.Flush()
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case payload, ok := <-ch:
+			if !ok {
+				return
+			}
+			fmt.Fprintf(w, "data: %s\n\n", payload)
+			flusher.Flush()
+		case <-ticker.C:
+			_, _ = w.Write([]byte(": ping\n\n"))
+			flusher.Flush()
+		}
+	}
+}
+
+func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"items": s.store.ListAgents()})
+}
+
+func (s *Server) handleGetAgent(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.store.GetAgent(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, a.View())
+}

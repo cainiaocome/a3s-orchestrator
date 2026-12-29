@@ -1,9 +1,11 @@
-package main
+package api
 
 import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"a3s/orchestrator/internal/model"
 )
 
 func TestTasksAPI(t *testing.T) {
@@ -19,7 +21,7 @@ func TestTasksAPI(t *testing.T) {
 	api.expectError(http.MethodPost, "/api/v1/tasks", map[string]any{"prompt": "   "}, nil, http.StatusBadRequest, "VALIDATION_ERROR", "prompt is required")
 	api.expectError(http.MethodPost, "/api/v1/tasks", map[string]any{"agentId": "missing", "prompt": "hi"}, nil, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
 
-	var first Task
+	var first model.Task
 	api.requestJSON(http.MethodPost, "/api/v1/tasks", map[string]any{
 		"agentId": adam.ID,
 		"title":   "  ",
@@ -31,12 +33,12 @@ func TestTasksAPI(t *testing.T) {
 	if first.Title != "First line" || first.Prompt != "First line\nSecond line" {
 		t.Errorf("task title/prompt = %q / %q", first.Title, first.Prompt)
 	}
-	if first.AgentID != adam.ID || first.AgentName != "Adam" || first.Status != TaskStatusQueued || first.SteerOf != "" {
+	if first.AgentID != adam.ID || first.AgentName != "Adam" || first.Status != model.TaskStatusQueued || first.SteerOf != "" {
 		t.Errorf("task fields = %+v", first)
 	}
 
 	// Defaulting to the first agent and custom titles.
-	var second Task
+	var second model.Task
 	api.requestJSON(http.MethodPost, "/api/v1/tasks", map[string]any{"title": "Custom", "prompt": "Do it"}, nil, http.StatusCreated, &second)
 	if second.AgentID != adam.ID || second.Title != "Custom" {
 		t.Errorf("default agent task = %+v", second)
@@ -44,14 +46,14 @@ func TestTasksAPI(t *testing.T) {
 
 	// Long titles are truncated to 80 characters.
 	longPrompt := strings.Repeat("a", 100)
-	var longTask Task
+	var longTask model.Task
 	api.requestJSON(http.MethodPost, "/api/v1/tasks", map[string]any{"agentId": atlas.ID, "prompt": longPrompt}, nil, http.StatusCreated, &longTask)
 	if len(longTask.Title) != 80 || !strings.HasSuffix(longTask.Title, "...") {
 		t.Errorf("long title = %q (len %d)", longTask.Title, len(longTask.Title))
 	}
 
 	// Agent-scoped endpoint overrides any agentId in the body.
-	var scoped Task
+	var scoped model.Task
 	api.requestJSON(http.MethodPost, "/api/v1/agents/"+atlas.ID+"/tasks", map[string]any{"agentId": adam.ID, "prompt": "Scoped"}, nil, http.StatusCreated, &scoped)
 	if scoped.AgentID != atlas.ID || scoped.AgentName != "Atlas" {
 		t.Errorf("scoped task = %+v", scoped)
@@ -60,7 +62,7 @@ func TestTasksAPI(t *testing.T) {
 
 	// List, filter, get and events.
 	var list struct {
-		Items []TaskSummary `json:"items"`
+		Items []model.TaskSummary `json:"items"`
 	}
 	api.requestJSON(http.MethodGet, "/api/v1/tasks", nil, nil, http.StatusOK, &list)
 	if len(list.Items) != 4 {
@@ -75,7 +77,7 @@ func TestTasksAPI(t *testing.T) {
 		t.Fatalf("status filter len = %d, want 4", len(list.Items))
 	}
 
-	var got Task
+	var got model.Task
 	api.requestJSON(http.MethodGet, "/api/v1/tasks/"+first.ID, nil, nil, http.StatusOK, &got)
 	if got.ID != first.ID || got.Title != first.Title || len(got.Events) != 0 {
 		t.Errorf("get task = %+v", got)
@@ -84,7 +86,7 @@ func TestTasksAPI(t *testing.T) {
 	api.expectError(http.MethodGet, "/api/v1/tasks/missing/events", nil, nil, http.StatusNotFound, "TASK_NOT_FOUND", "Task not found")
 
 	var events struct {
-		Items []Event `json:"items"`
+		Items []model.Event `json:"items"`
 	}
 	api.requestJSON(http.MethodGet, "/api/v1/tasks/"+first.ID+"/events", nil, nil, http.StatusOK, &events)
 	if len(events.Items) != 0 {
@@ -92,9 +94,9 @@ func TestTasksAPI(t *testing.T) {
 	}
 
 	// Cancel a queued task.
-	var cancelled Task
+	var cancelled model.Task
 	api.requestJSON(http.MethodPost, "/api/v1/tasks/"+first.ID+"/cancel", nil, nil, http.StatusOK, &cancelled)
-	if cancelled.Status != TaskStatusCancelled || cancelled.FinishedAt == nil {
+	if cancelled.Status != model.TaskStatusCancelled || cancelled.FinishedAt == nil {
 		t.Errorf("cancelled task = %+v", cancelled)
 	}
 	api.requestJSON(http.MethodGet, "/api/v1/tasks/"+first.ID+"/events", nil, nil, http.StatusOK, &events)
@@ -124,16 +126,16 @@ func TestAgentMessagesAndSteering(t *testing.T) {
 	api.expectError(http.MethodPost, "/api/v1/agents/"+adam.ID+"/messages", "{", nil, http.StatusBadRequest, "INVALID_JSON", "Invalid request body")
 
 	// Default mode and title behavior.
-	var msgTask Task
+	var msgTask model.Task
 	api.requestJSON(http.MethodPost, "/api/v1/agents/"+adam.ID+"/messages", map[string]any{"message": "  Hello there\nsecond line  "}, nil, http.StatusCreated, &msgTask)
 	if msgTask.Title != "Hello there" || msgTask.Prompt != "Hello there\nsecond line" || msgTask.AgentID != adam.ID {
 		t.Errorf("message task = %+v", msgTask)
 	}
 
 	for _, mode := range []string{"queue", "follow_up", "steer"} {
-		var task Task
+		var task model.Task
 		api.requestJSON(http.MethodPost, "/api/v1/agents/"+adam.ID+"/messages", map[string]any{"message": "mode " + mode, "mode": mode, "title": "Mode " + mode}, nil, http.StatusCreated, &task)
-		if task.Status != TaskStatusQueued || task.Title != "Mode "+mode {
+		if task.Status != model.TaskStatusQueued || task.Title != "Mode "+mode {
 			t.Errorf("mode %s task = %+v", mode, task)
 		}
 		if task.SteerOf != "" {
@@ -143,52 +145,44 @@ func TestAgentMessagesAndSteering(t *testing.T) {
 
 	// Simulate a busy running task for this agent.
 	old := api.createTask(adam.ID, "Long running")
-	api.orch.mu.Lock()
-	api.orch.busyAgents[adam.ID] = old.ID
-	api.orch.mu.Unlock()
-	t.Cleanup(func() {
-		api.orch.mu.Lock()
-		delete(api.orch.busyAgents, adam.ID)
-		api.orch.mu.Unlock()
-	})
+	api.orch.SetBusyTask(adam.ID, old.ID)
+	t.Cleanup(func() { api.orch.SetBusyTask(adam.ID, "") })
 
 	// queue mode should not interrupt the busy task.
-	var queued Task
+	var queued model.Task
 	api.requestJSON(http.MethodPost, "/api/v1/agents/"+adam.ID+"/messages", map[string]any{"message": "wait", "mode": "queue"}, nil, http.StatusCreated, &queued)
 	if queued.SteerOf != "" {
 		t.Errorf("queue mode set steerOf = %q", queued.SteerOf)
 	}
-	var oldAfterQueue Task
+	var oldAfterQueue model.Task
 	api.requestJSON(http.MethodGet, "/api/v1/tasks/"+old.ID, nil, nil, http.StatusOK, &oldAfterQueue)
-	if oldAfterQueue.Status != TaskStatusQueued {
+	if oldAfterQueue.Status != model.TaskStatusQueued {
 		t.Errorf("queue mode changed busy task status to %q", oldAfterQueue.Status)
 	}
 
 	// auto mode while busy should interrupt and link the new task.
-	var steered Task
+	var steered model.Task
 	api.requestJSON(http.MethodPost, "/api/v1/agents/"+adam.ID+"/messages", map[string]any{"message": "steer now", "mode": "auto", "title": "Steered task"}, nil, http.StatusCreated, &steered)
 	if steered.SteerOf != old.ID || steered.Title != "Steered task" || steered.Prompt != "steer now" {
 		t.Errorf("steered task = %+v", steered)
 	}
-	var oldAfterSteer Task
+	var oldAfterSteer model.Task
 	api.requestJSON(http.MethodGet, "/api/v1/tasks/"+old.ID, nil, nil, http.StatusOK, &oldAfterSteer)
-	if oldAfterSteer.Status != TaskStatusCancelled {
+	if oldAfterSteer.Status != model.TaskStatusCancelled {
 		t.Errorf("old task status = %q, want cancelled", oldAfterSteer.Status)
 	}
 
 	// mode steer with a new busy task also links and cancels it.
 	newOld := api.createTask(adam.ID, "Another running")
-	api.orch.mu.Lock()
-	api.orch.busyAgents[adam.ID] = newOld.ID
-	api.orch.mu.Unlock()
-	var explicitSteer Task
+	api.orch.SetBusyTask(adam.ID, newOld.ID)
+	var explicitSteer model.Task
 	api.requestJSON(http.MethodPost, "/api/v1/agents/"+adam.ID+"/messages", map[string]any{"message": "explicit steer", "mode": "steer"}, nil, http.StatusCreated, &explicitSteer)
 	if explicitSteer.SteerOf != newOld.ID {
 		t.Errorf("explicit steer steerOf = %q, want %q", explicitSteer.SteerOf, newOld.ID)
 	}
-	var newOldAfter Task
+	var newOldAfter model.Task
 	api.requestJSON(http.MethodGet, "/api/v1/tasks/"+newOld.ID, nil, nil, http.StatusOK, &newOldAfter)
-	if newOldAfter.Status != TaskStatusCancelled {
+	if newOldAfter.Status != model.TaskStatusCancelled {
 		t.Errorf("newOld status = %q, want cancelled", newOldAfter.Status)
 	}
 }

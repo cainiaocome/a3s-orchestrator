@@ -1,4 +1,4 @@
-package main
+package backend
 
 import (
 	"context"
@@ -10,9 +10,12 @@ import (
 	"strings"
 
 	opensandbox "github.com/alibaba/OpenSandbox/sdks/sandbox/go"
+
+	"a3s/orchestrator/internal/model"
 )
 
-func agentBaseEnv(agent Agent) map[string]string {
+// AgentBaseEnv returns the environment injected into every agent command.
+func AgentBaseEnv(agent model.Agent) map[string]string {
 	env := map[string]string{
 		"ORCHESTRATOR_AGENT_ID":   agent.ID,
 		"ORCHESTRATOR_AGENT_NAME": agent.Name,
@@ -29,7 +32,7 @@ func copyNonEmptyMap(in map[string]string) map[string]string {
 	if len(in) == 0 {
 		return nil
 	}
-	return copyStringMap(in)
+	return model.CopyStringMap(in)
 }
 
 func parseAgentFileMode(raw string) (int, error) {
@@ -72,7 +75,8 @@ func resolveAgentFilePath(raw string) (string, error) {
 	return path.Join("/workspace", clean), nil
 }
 
-func validateAgentFiles(files []AgentFile) error {
+// ValidateAgentFiles checks all agent file paths and permission modes.
+func ValidateAgentFiles(files []model.AgentFile) error {
 	for i, f := range files {
 		if _, err := resolveAgentFilePath(f.Path); err != nil {
 			return fmt.Errorf("files[%d]: %w", i, err)
@@ -88,7 +92,7 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"
 }
 
-func sdkPlatform(p *AgentPlatform) *opensandbox.PlatformSpec {
+func sdkPlatform(p *model.AgentPlatform) *opensandbox.PlatformSpec {
 	if p == nil {
 		return nil
 	}
@@ -103,11 +107,11 @@ func sdkPlatform(p *AgentPlatform) *opensandbox.PlatformSpec {
 	}
 }
 
-func (o *Orchestrator) uploadAgentFiles(ctx context.Context, sb *opensandbox.Sandbox, agent Agent) error {
+func (o *Orchestrator) uploadAgentFiles(ctx context.Context, sb *opensandbox.Sandbox, agent model.Agent) error {
 	if len(agent.Files) == 0 {
 		return nil
 	}
-	if err := validateAgentFiles(agent.Files); err != nil {
+	if err := ValidateAgentFiles(agent.Files); err != nil {
 		return err
 	}
 
@@ -160,7 +164,8 @@ func (o *Orchestrator) uploadAgentFiles(ctx context.Context, sb *opensandbox.San
 	return nil
 }
 
-func sandboxConfigChanged(old, updated Agent) bool {
+// SandboxConfigChanged reports whether two agent configs need different sandboxes.
+func SandboxConfigChanged(old, updated model.Agent) bool {
 	return old.Image != updated.Image ||
 		!reflect.DeepEqual(old.Entrypoint, updated.Entrypoint) ||
 		!reflect.DeepEqual(old.Env, updated.Env) ||

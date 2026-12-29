@@ -1,4 +1,4 @@
-package main
+package backend
 
 import (
 	"context"
@@ -10,13 +10,18 @@ import (
 	"time"
 
 	opensandbox "github.com/alibaba/OpenSandbox/sdks/sandbox/go"
+
+	"a3s/orchestrator/internal/config"
+	"a3s/orchestrator/internal/hub"
+	"a3s/orchestrator/internal/model"
+	"a3s/orchestrator/internal/store"
 )
 
 // Orchestrator owns the OpenSandbox connections, the task scheduler and the SSE hub.
 type Orchestrator struct {
-	cfg   Config
-	store *Store
-	hub   *Hub
+	cfg   config.Config
+	store *store.Store
+	hub   *hub.Hub
 
 	rootCtx    context.Context
 	rootCancel context.CancelFunc
@@ -30,7 +35,7 @@ type Orchestrator struct {
 	wake chan struct{}
 }
 
-func NewOrchestrator(cfg Config, store *Store, hub *Hub) *Orchestrator {
+func NewOrchestrator(cfg config.Config, store *store.Store, hub *hub.Hub) *Orchestrator {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Orchestrator{
 		cfg:        cfg,
@@ -83,15 +88,28 @@ func (o *Orchestrator) BusyTaskID(agentID string) string {
 	return o.busyAgents[agentID]
 }
 
-func (o *Orchestrator) BroadcastAgent(a Agent) {
+// SetBusyTask sets or clears the in-memory busy task marker for an agent.
+// Normal scheduling manages this automatically; tests use it to simulate an
+// in-flight task without starting a sandbox.
+func (o *Orchestrator) SetBusyTask(agentID, taskID string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if taskID == "" {
+		delete(o.busyAgents, agentID)
+		return
+	}
+	o.busyAgents[agentID] = taskID
+}
+
+func (o *Orchestrator) BroadcastAgent(a model.Agent) {
 	o.hub.Broadcast("agent.updated", a.View())
 }
 
-func (o *Orchestrator) BroadcastTask(t Task) {
+func (o *Orchestrator) BroadcastTask(t model.Task) {
 	o.hub.Broadcast("task.updated", t.Summary())
 }
 
-func (o *Orchestrator) appendTaskEvent(taskID string, ev Event) {
+func (o *Orchestrator) appendTaskEvent(taskID string, ev model.Event) {
 	saved, task, err := o.store.AppendEvent(taskID, ev)
 	if err != nil {
 		return
@@ -106,7 +124,7 @@ func (o *Orchestrator) appendTaskEvent(taskID string, ev Event) {
 func (o *Orchestrator) reconcileSandboxes() {
 	agents := o.store.ListAgents()
 	for _, view := range agents {
-		if view.SandboxID == "" || view.Status != AgentStatusRunning {
+		if view.SandboxID == "" || view.Status != model.AgentStatusRunning {
 			continue
 		}
 		go func(id, sandboxID string) {
@@ -114,10 +132,10 @@ func (o *Orchestrator) reconcileSandboxes() {
 			defer cancel()
 			sb, err := opensandbox.ConnectSandbox(ctx, o.connectionConfig(), sandboxID, opensandbox.ReadyOptions{Timeout: 8 * time.Second})
 			if err != nil {
-				_, _ = o.store.UpdateAgent(id, func(a *Agent) error {
+				_, _ = o.store.UpdateAgent(id, func(a *model.Agent) error {
 					if a.SandboxID == sandboxID {
 						a.SandboxID = ""
-						a.Status = AgentStatusStopped
+						a.Status = model.AgentStatusStopped
 					}
 					return nil
 				})
@@ -160,7 +178,7 @@ func (o *Orchestrator) dispatch() {
 		}
 		o.mu.Unlock()
 
-		queued := o.store.ListTasks("", TaskStatusQueued)
+		queued := o.store.ListTasks("", model.TaskStatusQueued)
 		startedOne := false
 		for _, summary := range queued {
 			o.mu.Lock()
@@ -185,12 +203,12 @@ func (o *Orchestrator) dispatch() {
 			if !ok {
 				o.releaseTask(summary.ID, summary.AgentID)
 				cancel()
-				_, _ = o.store.UpdateTask(summary.ID, func(t *Task) error {
-					if t.Status != TaskStatusQueued {
-						return errTaskNotQueued
+				_, _ = o.store.UpdateTask(summary.ID, func(t *model.Task) error {
+					if t.Status != model.TaskStatusQueued {
+						return store.ErrTaskNotQueued
 					}
 					now := time.Now().UTC()
-					t.Status = TaskStatusFailed
+					t.Status = model.TaskStatusFailed
 					t.Error = "assigned agent no longer exists"
 					t.FinishedAt = &now
 					return nil
@@ -198,12 +216,12 @@ func (o *Orchestrator) dispatch() {
 				continue
 			}
 
-			_, err := o.store.UpdateTask(summary.ID, func(t *Task) error {
-				if t.Status != TaskStatusQueued {
-					return errTaskNotQueued
+			_, err := o.store.UpdateTask(summary.ID, func(t *model.Task) error {
+				if t.Status != model.TaskStatusQueued {
+					return store.ErrTaskNotQueued
 				}
 				now := time.Now().UTC()
-				t.Status = TaskStatusRunning
+				t.Status = model.TaskStatusRunning
 				t.StartedAt = &now
 				t.AgentName = agent.Name
 				return nil
@@ -211,7 +229,7 @@ func (o *Orchestrator) dispatch() {
 			if err != nil {
 				o.releaseTask(summary.ID, summary.AgentID)
 				cancel()
-				if errors.Is(err, errTaskNotQueued) {
+				if errors.Is(err, store.ErrTaskNotQueued) {
 					continue
 				}
 				log.Printf("dispatch %s: %v", summary.ID, err)
@@ -242,7 +260,8 @@ func (o *Orchestrator) releaseTask(taskID, agentID string) {
 	o.mu.Unlock()
 }
 
-func (o *Orchestrator) ensureSandbox(ctx context.Context, agent Agent) (*opensandbox.Sandbox, error) {
+// EnsureSandbox returns a connected sandbox for the agent, creating it when needed.
+func (o *Orchestrator) EnsureSandbox(ctx context.Context, agent model.Agent) (*opensandbox.Sandbox, error) {
 	o.lifecycleMu.Lock()
 	defer o.lifecycleMu.Unlock()
 
@@ -275,8 +294,8 @@ func (o *Orchestrator) ensureSandbox(ctx context.Context, agent Agent) (*opensan
 		agent.SandboxID = ""
 	}
 
-	_, _ = o.store.UpdateAgent(agent.ID, func(a *Agent) error {
-		a.Status = AgentStatusStarting
+	_, _ = o.store.UpdateAgent(agent.ID, func(a *model.Agent) error {
+		a.Status = model.AgentStatusStarting
 		a.LastError = ""
 		return nil
 	})
@@ -288,8 +307,8 @@ func (o *Orchestrator) ensureSandbox(ctx context.Context, agent Agent) (*opensan
 	image := strings.TrimSpace(agent.Image)
 	if image == "" {
 		err := fmt.Errorf("agent sandbox image is required")
-		_, _ = o.store.UpdateAgent(agent.ID, func(a *Agent) error {
-			a.Status = AgentStatusError
+		_, _ = o.store.UpdateAgent(agent.ID, func(a *model.Agent) error {
+			a.Status = model.AgentStatusError
 			a.LastError = err.Error()
 			a.SandboxID = ""
 			return nil
@@ -299,8 +318,8 @@ func (o *Orchestrator) ensureSandbox(ctx context.Context, agent Agent) (*opensan
 		}
 		return nil, err
 	}
-	env := agentBaseEnv(agent)
-	metadata := copyStringMap(agent.Metadata)
+	env := AgentBaseEnv(agent)
+	metadata := model.CopyStringMap(agent.Metadata)
 	if metadata == nil {
 		metadata = map[string]string{}
 	}
@@ -310,7 +329,7 @@ func (o *Orchestrator) ensureSandbox(ctx context.Context, agent Agent) (*opensan
 	defer cancel()
 	sb, err := opensandbox.CreateSandbox(createCtx, o.connectionConfig(), opensandbox.SandboxCreateOptions{
 		Image:               image,
-		Entrypoint:          copyStrings(agent.Entrypoint),
+		Entrypoint:          model.CopyStrings(agent.Entrypoint),
 		ResourceLimits:      opensandbox.ResourceLimits(copyNonEmptyMap(agent.ResourceLimits)),
 		ResourceRequests:    opensandbox.ResourceLimits(copyNonEmptyMap(agent.ResourceRequests)),
 		Env:                 env,
@@ -322,8 +341,8 @@ func (o *Orchestrator) ensureSandbox(ctx context.Context, agent Agent) (*opensan
 		HealthCheckInterval: 500 * time.Millisecond,
 	})
 	if err != nil {
-		_, _ = o.store.UpdateAgent(agent.ID, func(a *Agent) error {
-			a.Status = AgentStatusError
+		_, _ = o.store.UpdateAgent(agent.ID, func(a *model.Agent) error {
+			a.Status = model.AgentStatusError
 			a.LastError = err.Error()
 			a.SandboxID = ""
 			return nil
@@ -340,8 +359,8 @@ func (o *Orchestrator) ensureSandbox(ctx context.Context, agent Agent) (*opensan
 		killCtx, killCancel := context.WithTimeout(context.Background(), 20*time.Second)
 		_ = sb.Kill(killCtx)
 		killCancel()
-		_, _ = o.store.UpdateAgent(agent.ID, func(a *Agent) error {
-			a.Status = AgentStatusError
+		_, _ = o.store.UpdateAgent(agent.ID, func(a *model.Agent) error {
+			a.Status = model.AgentStatusError
 			a.LastError = uploadErr.Error()
 			a.SandboxID = ""
 			return nil
@@ -355,8 +374,8 @@ func (o *Orchestrator) ensureSandbox(ctx context.Context, agent Agent) (*opensan
 	o.mu.Lock()
 	o.sandboxes[agent.ID] = sb
 	o.mu.Unlock()
-	updated, err := o.store.UpdateAgent(agent.ID, func(a *Agent) error {
-		a.Status = AgentStatusRunning
+	updated, err := o.store.UpdateAgent(agent.ID, func(a *model.Agent) error {
+		a.Status = model.AgentStatusRunning
 		a.SandboxID = sb.ID()
 		a.LastError = ""
 		return nil
@@ -367,22 +386,22 @@ func (o *Orchestrator) ensureSandbox(ctx context.Context, agent Agent) (*opensan
 	return sb, nil
 }
 
-func (o *Orchestrator) StartAgent(ctx context.Context, agentID string) (AgentView, error) {
+func (o *Orchestrator) StartAgent(ctx context.Context, agentID string) (model.AgentView, error) {
 	agent, ok := o.store.GetAgent(agentID)
 	if !ok {
-		return AgentView{}, errNotFound
+		return model.AgentView{}, store.ErrNotFound
 	}
-	if _, err := o.ensureSandbox(ctx, agent); err != nil {
-		return AgentView{}, err
+	if _, err := o.EnsureSandbox(ctx, agent); err != nil {
+		return model.AgentView{}, err
 	}
 	agent, _ = o.store.GetAgent(agentID)
 	return agent.View(), nil
 }
 
-func (o *Orchestrator) StopAgent(ctx context.Context, agentID string) (AgentView, error) {
+func (o *Orchestrator) StopAgent(ctx context.Context, agentID string) (model.AgentView, error) {
 	agent, ok := o.store.GetAgent(agentID)
 	if !ok {
-		return AgentView{}, errNotFound
+		return model.AgentView{}, store.ErrNotFound
 	}
 	o.cancelAgentTask(agentID)
 
@@ -409,14 +428,14 @@ func (o *Orchestrator) StopAgent(ctx context.Context, agentID string) (AgentView
 			log.Printf("stop agent %s: kill sandbox %s: %v", agentID, sb.ID(), err)
 		}
 	}
-	updated, err := o.store.UpdateAgent(agentID, func(a *Agent) error {
-		a.Status = AgentStatusStopped
+	updated, err := o.store.UpdateAgent(agentID, func(a *model.Agent) error {
+		a.Status = model.AgentStatusStopped
 		a.SandboxID = ""
 		a.LastError = ""
 		return nil
 	})
 	if err != nil {
-		return AgentView{}, err
+		return model.AgentView{}, err
 	}
 	o.BroadcastAgent(updated)
 	return updated.View(), nil
@@ -432,7 +451,7 @@ func (o *Orchestrator) cancelAgentTask(agentID string) {
 	}
 }
 
-func (o *Orchestrator) CancelTask(taskID string) (Task, error) {
+func (o *Orchestrator) CancelTask(taskID string) (model.Task, error) {
 	o.mu.Lock()
 	cancel := o.running[taskID]
 	o.mu.Unlock()
@@ -441,21 +460,21 @@ func (o *Orchestrator) CancelTask(taskID string) (Task, error) {
 		if task, ok := o.store.GetTask(taskID); ok {
 			return task, nil
 		}
-		return Task{}, errNotFound
+		return model.Task{}, store.ErrNotFound
 	}
-	task, err := o.store.UpdateTask(taskID, func(t *Task) error {
-		if t.Status != TaskStatusQueued {
+	task, err := o.store.UpdateTask(taskID, func(t *model.Task) error {
+		if t.Status != model.TaskStatusQueued {
 			return fmt.Errorf("task is %s", t.Status)
 		}
 		now := time.Now().UTC()
-		t.Status = TaskStatusCancelled
+		t.Status = model.TaskStatusCancelled
 		t.FinishedAt = &now
 		return nil
 	})
 	if err != nil {
-		return Task{}, err
+		return model.Task{}, err
 	}
-	o.appendTaskEvent(taskID, Event{Type: "status", Text: "Task cancelled before start"})
+	o.appendTaskEvent(taskID, model.Event{Type: "status", Text: "Task cancelled before start"})
 	if updated, ok := o.store.GetTask(taskID); ok {
 		o.BroadcastTask(updated)
 	}
@@ -467,7 +486,7 @@ func (o *Orchestrator) DeleteTask(ctx context.Context, taskID string) (bool, err
 	if !ok {
 		return false, nil
 	}
-	if task.Status == TaskStatusRunning || task.Status == TaskStatusQueued {
+	if task.Status == model.TaskStatusRunning || task.Status == model.TaskStatusQueued {
 		_, _ = o.CancelTask(taskID)
 	}
 	deleted, err := o.store.DeleteTask(taskID)
@@ -500,7 +519,7 @@ func (o *Orchestrator) interruptCommand(sb *opensandbox.Sandbox, commandID strin
 	_ = client.InterruptCommand(ctx, commandID)
 }
 
-func (o *Orchestrator) prepareWorkspace(ctx context.Context, sb *opensandbox.Sandbox, agent Agent) error {
+func (o *Orchestrator) prepareWorkspace(ctx context.Context, sb *opensandbox.Sandbox, agent model.Agent) error {
 	if _, err := sb.RunCommand(ctx, "mkdir -p /workspace/.a3s/sessions /root/.pi/agent", nil); err != nil {
 		return fmt.Errorf("create workspace directories: %w", err)
 	}
@@ -517,7 +536,7 @@ func (o *Orchestrator) prepareWorkspace(ctx context.Context, sb *opensandbox.San
 	return nil
 }
 
-func (o *Orchestrator) runTask(ctx context.Context, taskID string, agent Agent) {
+func (o *Orchestrator) runTask(ctx context.Context, taskID string, agent model.Agent) {
 	defer func() {
 		o.releaseTask(taskID, agent.ID)
 		o.Wake()
@@ -527,31 +546,31 @@ func (o *Orchestrator) runTask(ctx context.Context, taskID string, agent Agent) 
 	if !ok {
 		return
 	}
-	o.appendTaskEvent(taskID, Event{Type: "status", Text: "Starting task on " + agent.Name})
+	o.appendTaskEvent(taskID, model.Event{Type: "status", Text: "Starting task on " + agent.Name})
 
 	failTask := func(msg string, exitCode *int) {
 		now := time.Now().UTC()
-		_, _ = o.store.UpdateTask(taskID, func(t *Task) error {
-			t.Status = TaskStatusFailed
+		_, _ = o.store.UpdateTask(taskID, func(t *model.Task) error {
+			t.Status = model.TaskStatusFailed
 			t.Error = msg
 			t.ExitCode = exitCode
 			t.FinishedAt = &now
 			return nil
 		})
-		o.appendTaskEvent(taskID, Event{Type: "error", Text: msg, ExitCode: exitCode})
+		o.appendTaskEvent(taskID, model.Event{Type: "error", Text: msg, ExitCode: exitCode})
 		if updated, ok := o.store.GetTask(taskID); ok {
 			o.BroadcastTask(updated)
 		}
 	}
 	cancelTask := func() {
 		now := time.Now().UTC()
-		_, _ = o.store.UpdateTask(taskID, func(t *Task) error {
-			t.Status = TaskStatusCancelled
+		_, _ = o.store.UpdateTask(taskID, func(t *model.Task) error {
+			t.Status = model.TaskStatusCancelled
 			t.Error = "cancelled"
 			t.FinishedAt = &now
 			return nil
 		})
-		o.appendTaskEvent(taskID, Event{Type: "status", Text: "Task cancelled"})
+		o.appendTaskEvent(taskID, model.Event{Type: "status", Text: "Task cancelled"})
 		if updated, ok := o.store.GetTask(taskID); ok {
 			o.BroadcastTask(updated)
 		}
@@ -561,7 +580,7 @@ func (o *Orchestrator) runTask(ctx context.Context, taskID string, agent Agent) 
 		return
 	}
 
-	sb, err := o.ensureSandbox(ctx, agent)
+	sb, err := o.EnsureSandbox(ctx, agent)
 	if err != nil {
 		if ctx.Err() != nil {
 			cancelTask()
@@ -570,7 +589,7 @@ func (o *Orchestrator) runTask(ctx context.Context, taskID string, agent Agent) 
 		failTask("could not start agent sandbox: "+err.Error(), nil)
 		return
 	}
-	_, _ = o.store.UpdateTask(taskID, func(t *Task) error {
+	_, _ = o.store.UpdateTask(taskID, func(t *model.Task) error {
 		t.SandboxID = sb.ID()
 		return nil
 	})
@@ -598,7 +617,7 @@ func (o *Orchestrator) runTask(ctx context.Context, taskID string, agent Agent) 
 		"--", task.Prompt,
 	}
 
-	envs := agentBaseEnv(agent)
+	envs := AgentBaseEnv(agent)
 	envs["NO_COLOR"] = "1"
 
 	st := &piRunState{}
@@ -632,7 +651,7 @@ func (o *Orchestrator) runTask(ctx context.Context, taskID string, agent Agent) 
 				stderrTail.WriteString(text)
 				stderrTail.WriteByte('\n')
 			}
-			o.appendTaskEvent(taskID, Event{Type: "log", Text: truncateString(text, 4000)})
+			o.appendTaskEvent(taskID, model.Event{Type: "log", Text: truncateString(text, 4000)})
 			return nil
 		},
 	}
@@ -649,7 +668,7 @@ func (o *Orchestrator) runTask(ctx context.Context, taskID string, agent Agent) 
 		if updated, ok := o.store.GetAgent(agent.ID); ok {
 			now := time.Now().UTC()
 			updated.LastActiveAt = &now
-			_, _ = o.store.UpdateAgent(agent.ID, func(a *Agent) error { a.LastActiveAt = &now; return nil })
+			_, _ = o.store.UpdateAgent(agent.ID, func(a *model.Agent) error { a.LastActiveAt = &now; return nil })
 		}
 		return
 	}
@@ -679,8 +698,8 @@ func (o *Orchestrator) runTask(ctx context.Context, taskID string, agent Agent) 
 
 	now := time.Now().UTC()
 	if failure != "" {
-		_, _ = o.store.UpdateTask(taskID, func(t *Task) error {
-			t.Status = TaskStatusFailed
+		_, _ = o.store.UpdateTask(taskID, func(t *model.Task) error {
+			t.Status = model.TaskStatusFailed
 			t.Error = failure
 			t.ExitCode = &exitCode
 			t.FinishedAt = &now
@@ -690,10 +709,10 @@ func (o *Orchestrator) runTask(ctx context.Context, taskID string, agent Agent) 
 			}
 			return nil
 		})
-		o.appendTaskEvent(taskID, Event{Type: "error", Text: failure, ExitCode: &exitCode})
+		o.appendTaskEvent(taskID, model.Event{Type: "error", Text: failure, ExitCode: &exitCode})
 	} else {
-		_, _ = o.store.UpdateTask(taskID, func(t *Task) error {
-			t.Status = TaskStatusCompleted
+		_, _ = o.store.UpdateTask(taskID, func(t *model.Task) error {
+			t.Status = model.TaskStatusCompleted
 			t.ExitCode = &exitCode
 			t.FinishedAt = &now
 			t.Usage = st.usage
@@ -701,12 +720,12 @@ func (o *Orchestrator) runTask(ctx context.Context, taskID string, agent Agent) 
 			t.Error = ""
 			return nil
 		})
-		o.appendTaskEvent(taskID, Event{Type: "complete", Text: "Task completed", ExitCode: &exitCode})
+		o.appendTaskEvent(taskID, model.Event{Type: "complete", Text: "Task completed", ExitCode: &exitCode})
 	}
 	if updated, ok := o.store.GetTask(taskID); ok {
 		o.BroadcastTask(updated)
 	}
-	_, _ = o.store.UpdateAgent(agent.ID, func(a *Agent) error {
+	_, _ = o.store.UpdateAgent(agent.ID, func(a *model.Agent) error {
 		a.LastActiveAt = &now
 		return nil
 	})
