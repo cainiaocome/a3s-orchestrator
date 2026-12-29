@@ -48,7 +48,7 @@ func (h *Hub) Broadcast(eventType string, data any) {
 		select {
 		case ch <- payload:
 		default:
-			// A slow browser tab must not stall task execution.
+			// A slow browser tab must not stall message execution.
 			select {
 			case <-ch:
 			default:

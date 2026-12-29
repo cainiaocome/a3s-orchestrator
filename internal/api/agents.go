@@ -95,6 +95,7 @@ type agentInput struct {
 	Description      string               `json:"description"`
 	SystemPrompt     string               `json:"systemPrompt"`
 	Image            string               `json:"image"`
+	Runtime          []string             `json:"runtime"`
 	Entrypoint       []string             `json:"entrypoint"`
 	Env              map[string]string    `json:"env"`
 	Files            []model.AgentFile    `json:"files"`
@@ -141,6 +142,7 @@ func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 		Description:      strings.TrimSpace(in.Description),
 		SystemPrompt:     strings.TrimSpace(in.SystemPrompt),
 		Image:            image,
+		Runtime:          model.CopyStrings(in.Runtime),
 		Entrypoint:       model.CopyStrings(in.Entrypoint),
 		Env:              env,
 		Files:            model.CopyAgentFiles(in.Files),
@@ -168,6 +170,7 @@ type agentPatch struct {
 	Description      *string              `json:"description"`
 	SystemPrompt     *string              `json:"systemPrompt"`
 	Image            *string              `json:"image"`
+	Runtime          *[]string            `json:"runtime"`
 	Entrypoint       *[]string            `json:"entrypoint"`
 	Env              *map[string]string   `json:"env"`
 	Files            *[]model.AgentFile   `json:"files"`
@@ -212,6 +215,9 @@ func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
 				return fmt.Errorf("image cannot be empty")
 			}
 			a.Image = img
+		}
+		if in.Runtime != nil {
+			a.Runtime = model.CopyStrings(*in.Runtime)
 		}
 		if in.Entrypoint != nil {
 			a.Entrypoint = model.CopyStrings(*in.Entrypoint)
@@ -276,12 +282,20 @@ func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	_, _ = s.orch.StopAgent(ctx, id)
 	cancel()
+	deletedSessions, err := s.store.DeleteSessionsForAgent(id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
 	if _, ok, err := s.store.DeleteAgent(id); err != nil {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
 	} else if !ok {
 		writeError(w, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
 		return
+	}
+	for _, sessionID := range deletedSessions {
+		s.hub.Broadcast("session.deleted", map[string]any{"sessionId": sessionID})
 	}
 	s.hub.Broadcast("agent.deleted", map[string]any{"agentId": id})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})

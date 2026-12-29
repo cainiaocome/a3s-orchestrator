@@ -2,9 +2,11 @@ package backend
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -17,7 +19,21 @@ import (
 	"a3s/orchestrator/internal/store"
 )
 
-// Orchestrator owns the OpenSandbox connections, the task scheduler and the SSE hub.
+var (
+	// ErrSessionIdle is returned when cancelling a session with no active or queued messages.
+	ErrSessionIdle      = errors.New("session is idle")
+	errMessageNotQueued = errors.New("message is not queued")
+)
+
+type activeRun struct {
+	key       string
+	sessionID string
+	messageID string
+	agentID   string
+	cancel    context.CancelFunc
+}
+
+// Orchestrator owns the OpenSandbox connections, the session message scheduler and the SSE hub.
 type Orchestrator struct {
 	cfg   config.Config
 	store *store.Store
@@ -26,11 +42,12 @@ type Orchestrator struct {
 	rootCtx    context.Context
 	rootCancel context.CancelFunc
 
-	mu          sync.Mutex
-	lifecycleMu sync.Mutex
-	sandboxes   map[string]*opensandbox.Sandbox // agentID -> connected sandbox
-	running     map[string]context.CancelFunc   // taskID -> cancel
-	busyAgents  map[string]string               // agentID -> taskID
+	mu              sync.Mutex
+	lifecycleMu     sync.Mutex
+	sandboxes       map[string]*opensandbox.Sandbox // agentID -> connected sandbox
+	running         map[string]*activeRun           // runKey -> active message run
+	activeBySession map[string]*activeRun           // sessionID -> active run
+	busyAgents      map[string]*activeRun           // agentID -> active run
 
 	wake chan struct{}
 }
@@ -38,15 +55,16 @@ type Orchestrator struct {
 func NewOrchestrator(cfg config.Config, store *store.Store, hub *hub.Hub) *Orchestrator {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Orchestrator{
-		cfg:        cfg,
-		store:      store,
-		hub:        hub,
-		rootCtx:    ctx,
-		rootCancel: cancel,
-		sandboxes:  make(map[string]*opensandbox.Sandbox),
-		running:    make(map[string]context.CancelFunc),
-		busyAgents: make(map[string]string),
-		wake:       make(chan struct{}, 1),
+		cfg:             cfg,
+		store:           store,
+		hub:             hub,
+		rootCtx:         ctx,
+		rootCancel:      cancel,
+		sandboxes:       make(map[string]*opensandbox.Sandbox),
+		running:         make(map[string]*activeRun),
+		activeBySession: make(map[string]*activeRun),
+		busyAgents:      make(map[string]*activeRun),
+		wake:            make(chan struct{}, 1),
 	}
 }
 
@@ -65,7 +83,7 @@ func (o *Orchestrator) connectionConfig() opensandbox.ConnectionConfig {
 }
 
 func (o *Orchestrator) Start() {
-	o.store.MarkInterruptedTasks()
+	o.store.MarkInterruptedSessions()
 	go o.schedulerLoop()
 	go o.reconcileSandboxes()
 	o.Wake()
@@ -82,43 +100,61 @@ func (o *Orchestrator) Wake() {
 	}
 }
 
-func (o *Orchestrator) BusyTaskID(agentID string) string {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.busyAgents[agentID]
+func makeRunKey(sessionID, messageID string) string {
+	return sessionID + ":" + messageID
 }
 
-// SetBusyTask sets or clears the in-memory busy task marker for an agent.
-// Normal scheduling manages this automatically; tests use it to simulate an
-// in-flight task without starting a sandbox.
-func (o *Orchestrator) SetBusyTask(agentID, taskID string) {
+// ActiveMessageID returns the running message ID for a session, if any.
+func (o *Orchestrator) ActiveMessageID(sessionID string) string {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if taskID == "" {
-		delete(o.busyAgents, agentID)
-		return
+	if run := o.activeBySession[sessionID]; run != nil {
+		return run.messageID
 	}
-	o.busyAgents[agentID] = taskID
+	return ""
+}
+
+// SetActiveRun marks a session message as active in memory for tests that
+// simulate a running agent without starting a real sandbox.
+func (o *Orchestrator) SetActiveRun(sessionID, messageID, agentID string) {
+	ctx, cancel := context.WithCancel(o.rootCtx)
+	_ = ctx
+	key := makeRunKey(sessionID, messageID)
+	run := &activeRun{key: key, sessionID: sessionID, messageID: messageID, agentID: agentID, cancel: cancel}
+	o.mu.Lock()
+	o.running[key] = run
+	o.activeBySession[sessionID] = run
+	o.busyAgents[agentID] = run
+	o.mu.Unlock()
+}
+
+// ClearActiveRun clears an in-memory active run marker created by SetActiveRun.
+func (o *Orchestrator) ClearActiveRun(sessionID, messageID string) {
+	o.releaseRun(makeRunKey(sessionID, messageID))
 }
 
 func (o *Orchestrator) BroadcastAgent(a model.Agent) {
 	o.hub.Broadcast("agent.updated", a.View())
 }
 
-func (o *Orchestrator) BroadcastTask(t model.Task) {
-	o.hub.Broadcast("task.updated", t.Summary())
+func (o *Orchestrator) BroadcastSession(s model.Session) {
+	o.hub.Broadcast("session.updated", s.Summary())
 }
 
-func (o *Orchestrator) appendTaskEvent(taskID string, ev model.Event) {
-	saved, task, err := o.store.AppendEvent(taskID, ev)
+func (o *Orchestrator) broadcastSessionEvent(sessionID string, ev model.Event) {
+	o.hub.Broadcast("session.event", map[string]any{
+		"sessionId": sessionID,
+		"event":     ev,
+	})
+}
+
+func (o *Orchestrator) appendSessionEvent(sessionID string, ev model.Event) {
+	saved, session, err := o.store.AppendSessionEvent(sessionID, ev)
 	if err != nil {
 		return
 	}
-	o.hub.Broadcast("task.event", map[string]any{
-		"taskId": taskID,
-		"event":  saved,
-	})
-	o.hub.Broadcast("task.updated", task.Summary())
+	o.broadcastSessionEvent(sessionID, saved)
+	o.BroadcastSession(session)
 }
 
 func (o *Orchestrator) reconcileSandboxes() {
@@ -178,15 +214,25 @@ func (o *Orchestrator) dispatch() {
 		}
 		o.mu.Unlock()
 
-		queued := o.store.ListTasks("", model.TaskStatusQueued)
+		queued := o.store.ListQueuedMessages()
 		startedOne := false
-		for _, summary := range queued {
+		for _, pending := range queued {
+			agent, ok := o.store.GetAgent(pending.AgentID)
+			if !ok {
+				o.failQueuedMessage(pending.SessionID, pending.MessageID, "assigned agent no longer exists")
+				continue
+			}
+			key := makeRunKey(pending.SessionID, pending.MessageID)
 			o.mu.Lock()
-			if _, busy := o.busyAgents[summary.AgentID]; busy {
+			if _, busy := o.busyAgents[agent.ID]; busy {
 				o.mu.Unlock()
 				continue
 			}
-			if _, exists := o.running[summary.ID]; exists {
+			if _, active := o.activeBySession[pending.SessionID]; active {
+				o.mu.Unlock()
+				continue
+			}
+			if _, exists := o.running[key]; exists {
 				o.mu.Unlock()
 				continue
 			}
@@ -195,50 +241,44 @@ func (o *Orchestrator) dispatch() {
 				return
 			}
 			ctx, cancel := context.WithCancel(o.rootCtx)
-			o.running[summary.ID] = cancel
-			o.busyAgents[summary.AgentID] = summary.ID
+			run := &activeRun{
+				key:       key,
+				sessionID: pending.SessionID,
+				messageID: pending.MessageID,
+				agentID:   agent.ID,
+				cancel:    cancel,
+			}
+			o.running[key] = run
+			o.activeBySession[pending.SessionID] = run
+			o.busyAgents[agent.ID] = run
 			o.mu.Unlock()
 
-			agent, ok := o.store.GetAgent(summary.AgentID)
-			if !ok {
-				o.releaseTask(summary.ID, summary.AgentID)
-				cancel()
-				_, _ = o.store.UpdateTask(summary.ID, func(t *model.Task) error {
-					if t.Status != model.TaskStatusQueued {
-						return store.ErrTaskNotQueued
-					}
-					now := time.Now().UTC()
-					t.Status = model.TaskStatusFailed
-					t.Error = "assigned agent no longer exists"
-					t.FinishedAt = &now
-					return nil
-				})
-				continue
-			}
-
-			_, err := o.store.UpdateTask(summary.ID, func(t *model.Task) error {
-				if t.Status != model.TaskStatusQueued {
-					return store.ErrTaskNotQueued
+			now := time.Now().UTC()
+			updated, err := o.store.UpdateSession(pending.SessionID, func(s *model.Session) error {
+				idx := s.FindMessage(pending.MessageID)
+				if idx < 0 {
+					return store.ErrNotFound
 				}
-				now := time.Now().UTC()
-				t.Status = model.TaskStatusRunning
-				t.StartedAt = &now
-				t.AgentName = agent.Name
+				m := &s.Messages[idx]
+				if m.Status != model.MessageStatusQueued {
+					return errMessageNotQueued
+				}
+				m.Status = model.MessageStatusRunning
+				m.StartedAt = &now
+				m.Error = ""
+				s.AgentName = agent.Name
 				return nil
 			})
 			if err != nil {
-				o.releaseTask(summary.ID, summary.AgentID)
-				cancel()
-				if errors.Is(err, store.ErrTaskNotQueued) {
+				o.releaseRun(key)
+				if errors.Is(err, errMessageNotQueued) || errors.Is(err, store.ErrNotFound) {
 					continue
 				}
-				log.Printf("dispatch %s: %v", summary.ID, err)
+				log.Printf("dispatch %s/%s: %v", pending.SessionID, pending.MessageID, err)
 				continue
 			}
-			if task, ok := o.store.GetTask(summary.ID); ok {
-				o.BroadcastTask(task)
-			}
-			go o.runTask(ctx, summary.ID, agent)
+			o.BroadcastSession(updated)
+			go o.runMessage(ctx, pending.SessionID, pending.MessageID, agent)
 			startedOne = true
 			break
 		}
@@ -248,16 +288,52 @@ func (o *Orchestrator) dispatch() {
 	}
 }
 
-func (o *Orchestrator) releaseTask(taskID, agentID string) {
-	o.mu.Lock()
-	if cancel, ok := o.running[taskID]; ok {
-		cancel()
-		delete(o.running, taskID)
+func (o *Orchestrator) failQueuedMessage(sessionID, messageID, reason string) {
+	now := time.Now().UTC()
+	changed := false
+	_, err := o.store.UpdateSession(sessionID, func(s *model.Session) error {
+		idx := s.FindMessage(messageID)
+		if idx < 0 {
+			return store.ErrNotFound
+		}
+		m := &s.Messages[idx]
+		if m.Status != model.MessageStatusQueued {
+			return errMessageNotQueued
+		}
+		m.Status = model.MessageStatusFailed
+		m.Error = reason
+		m.FinishedAt = &now
+		changed = true
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, errMessageNotQueued) || errors.Is(err, store.ErrNotFound) {
+			return
+		}
+		log.Printf("fail queued message %s/%s: %v", sessionID, messageID, err)
+		return
 	}
-	if busy, ok := o.busyAgents[agentID]; ok && busy == taskID {
-		delete(o.busyAgents, agentID)
+	if changed {
+		o.appendSessionEvent(sessionID, model.Event{MessageID: messageID, Type: "error", Text: reason, Timestamp: now})
+	}
+}
+
+func (o *Orchestrator) releaseRun(key string) {
+	o.mu.Lock()
+	run := o.running[key]
+	if run != nil {
+		delete(o.running, key)
+		if o.activeBySession[run.sessionID] == run {
+			delete(o.activeBySession, run.sessionID)
+		}
+		if o.busyAgents[run.agentID] == run {
+			delete(o.busyAgents, run.agentID)
+		}
 	}
 	o.mu.Unlock()
+	if run != nil && run.cancel != nil {
+		run.cancel()
+	}
 }
 
 // EnsureSandbox returns a connected sandbox for the agent, creating it when needed.
@@ -403,7 +479,7 @@ func (o *Orchestrator) StopAgent(ctx context.Context, agentID string) (model.Age
 	if !ok {
 		return model.AgentView{}, store.ErrNotFound
 	}
-	o.cancelAgentTask(agentID)
+	o.cancelAgentRun(agentID)
 
 	o.lifecycleMu.Lock()
 	o.mu.Lock()
@@ -441,60 +517,135 @@ func (o *Orchestrator) StopAgent(ctx context.Context, agentID string) (model.Age
 	return updated.View(), nil
 }
 
-func (o *Orchestrator) cancelAgentTask(agentID string) {
+func (o *Orchestrator) cancelAgentRun(agentID string) {
 	o.mu.Lock()
-	taskID := o.busyAgents[agentID]
-	cancel := o.running[taskID]
+	run := o.busyAgents[agentID]
 	o.mu.Unlock()
-	if cancel != nil {
-		cancel()
+	if run != nil {
+		run.cancel()
 	}
 }
 
-func (o *Orchestrator) CancelTask(taskID string) (model.Task, error) {
+// CancelActiveMessage cancels the running message in a session, used for steering.
+func (o *Orchestrator) CancelActiveMessage(sessionID string) (string, error) {
 	o.mu.Lock()
-	cancel := o.running[taskID]
+	run := o.activeBySession[sessionID]
 	o.mu.Unlock()
-	if cancel != nil {
-		cancel()
-		if task, ok := o.store.GetTask(taskID); ok {
-			return task, nil
-		}
-		return model.Task{}, store.ErrNotFound
+	if run == nil {
+		return "", nil
 	}
-	task, err := o.store.UpdateTask(taskID, func(t *model.Task) error {
-		if t.Status != model.TaskStatusQueued {
-			return fmt.Errorf("task is %s", t.Status)
+
+	now := time.Now().UTC()
+	var events []model.Event
+	updated, err := o.store.UpdateSession(sessionID, func(s *model.Session) error {
+		idx := s.FindMessage(run.messageID)
+		if idx < 0 {
+			return store.ErrNotFound
 		}
-		now := time.Now().UTC()
-		t.Status = model.TaskStatusCancelled
-		t.FinishedAt = &now
+		m := &s.Messages[idx]
+		if m.Status != model.MessageStatusRunning {
+			return nil
+		}
+		m.Status = model.MessageStatusCancelled
+		m.Error = "cancelled"
+		m.FinishedAt = &now
+		events = append(events, s.AppendEvent(model.Event{
+			MessageID: m.ID,
+			Type:      "status",
+			Text:      "Turn cancelled",
+			Timestamp: now,
+		}))
 		return nil
 	})
 	if err != nil {
-		return model.Task{}, err
+		if errors.Is(err, store.ErrNotFound) {
+			return run.messageID, nil
+		}
+		return "", err
 	}
-	o.appendTaskEvent(taskID, model.Event{Type: "status", Text: "Task cancelled before start"})
-	if updated, ok := o.store.GetTask(taskID); ok {
-		o.BroadcastTask(updated)
+	for _, ev := range events {
+		o.broadcastSessionEvent(sessionID, ev)
 	}
-	return task, nil
+	o.BroadcastSession(updated)
+	run.cancel()
+	return run.messageID, nil
 }
 
-func (o *Orchestrator) DeleteTask(ctx context.Context, taskID string) (bool, error) {
-	task, ok := o.store.GetTask(taskID)
-	if !ok {
+// CancelSession cancels the active and queued messages of a session.
+func (o *Orchestrator) CancelSession(sessionID string) (model.Session, error) {
+	if _, ok := o.store.GetSession(sessionID); !ok {
+		return model.Session{}, store.ErrNotFound
+	}
+	o.mu.Lock()
+	run := o.activeBySession[sessionID]
+	o.mu.Unlock()
+
+	now := time.Now().UTC()
+	var events []model.Event
+	updated, err := o.store.UpdateSession(sessionID, func(s *model.Session) error {
+		cancelledAny := false
+		for i := range s.Messages {
+			m := &s.Messages[i]
+			switch m.Status {
+			case model.MessageStatusRunning:
+				m.Status = model.MessageStatusCancelled
+				m.Error = "cancelled"
+				m.FinishedAt = &now
+				events = append(events, s.AppendEvent(model.Event{
+					MessageID: m.ID,
+					Type:      "status",
+					Text:      "Turn cancelled",
+					Timestamp: now,
+				}))
+				cancelledAny = true
+			case model.MessageStatusQueued:
+				m.Status = model.MessageStatusCancelled
+				m.Error = "cancelled"
+				m.FinishedAt = &now
+				events = append(events, s.AppendEvent(model.Event{
+					MessageID: m.ID,
+					Type:      "status",
+					Text:      "Message cancelled before start",
+					Timestamp: now,
+				}))
+				cancelledAny = true
+			}
+		}
+		if !cancelledAny {
+			return ErrSessionIdle
+		}
+		return nil
+	})
+	if err != nil {
+		return model.Session{}, err
+	}
+	for _, ev := range events {
+		o.broadcastSessionEvent(sessionID, ev)
+	}
+	o.BroadcastSession(updated)
+	if run != nil {
+		run.cancel()
+	}
+	return updated, nil
+}
+
+// DeleteSession cancels and deletes a session and its persisted history.
+func (o *Orchestrator) DeleteSession(ctx context.Context, sessionID string) (bool, error) {
+	if _, ok := o.store.GetSession(sessionID); !ok {
 		return false, nil
 	}
-	if task.Status == model.TaskStatusRunning || task.Status == model.TaskStatusQueued {
-		_, _ = o.CancelTask(taskID)
+	o.mu.Lock()
+	run := o.activeBySession[sessionID]
+	o.mu.Unlock()
+	if run != nil {
+		run.cancel()
 	}
-	deleted, err := o.store.DeleteTask(taskID)
+	_, deleted, err := o.store.DeleteSession(sessionID)
 	if err != nil {
 		return false, err
 	}
 	if deleted {
-		o.hub.Broadcast("task.deleted", map[string]any{"taskId": taskID})
+		o.hub.Broadcast("session.deleted", map[string]any{"sessionId": sessionID})
 		o.Wake()
 	}
 	return deleted, nil
@@ -519,9 +670,12 @@ func (o *Orchestrator) interruptCommand(sb *opensandbox.Sandbox, commandID strin
 	_ = client.InterruptCommand(ctx, commandID)
 }
 
-func (o *Orchestrator) prepareWorkspace(ctx context.Context, sb *opensandbox.Sandbox, agent model.Agent) error {
-	if _, err := sb.RunCommand(ctx, "mkdir -p /workspace/.a3s/sessions /root/.pi/agent", nil); err != nil {
-		return fmt.Errorf("create workspace directories: %w", err)
+const systemPromptPath = "/workspace/.a3s/system-prompt.md"
+
+func (o *Orchestrator) prepareWorkspace(ctx context.Context, sb *opensandbox.Sandbox, agent model.Agent, sessionID string) (string, error) {
+	sessionDir := path.Join("/workspace/.a3s/sessions", sessionID)
+	if _, err := sb.RunCommand(ctx, "mkdir -p "+shellQuote(sessionDir)+" /workspace/.a3s/requests /root/.pi/agent", nil); err != nil {
+		return "", fmt.Errorf("create workspace directories: %w", err)
 	}
 	systemPrompt := strings.TrimSpace(agent.SystemPrompt)
 	if systemPrompt == "" {
@@ -529,100 +683,257 @@ func (o *Orchestrator) prepareWorkspace(ctx context.Context, sb *opensandbox.San
 	}
 	if err := sb.UploadFile(ctx, strings.NewReader(systemPrompt+"\n"), opensandbox.UploadFileOptions{
 		FileName: "system-prompt.md",
-		Metadata: opensandbox.FileMetadata{Path: "/workspace/.a3s/system-prompt.md", Mode: 644},
+		Metadata: opensandbox.FileMetadata{Path: systemPromptPath, Mode: 644},
 	}); err != nil {
-		return fmt.Errorf("upload system prompt: %w", err)
+		return "", fmt.Errorf("upload system prompt: %w", err)
 	}
-	return nil
+	return sessionDir, nil
 }
 
-func (o *Orchestrator) runTask(ctx context.Context, taskID string, agent model.Agent) {
+type runtimeRequest struct {
+	ProtocolVersion  int    `json:"protocolVersion"`
+	SessionID        string `json:"sessionId"`
+	MessageID        string `json:"messageId"`
+	Message          string `json:"message"`
+	SessionTitle     string `json:"sessionTitle,omitempty"`
+	AgentID          string `json:"agentId"`
+	AgentName        string `json:"agentName"`
+	SystemPromptFile string `json:"systemPromptFile"`
+	SessionDir       string `json:"sessionDir"`
+	Cwd              string `json:"cwd"`
+}
+
+func (o *Orchestrator) uploadRuntimeRequest(ctx context.Context, sb *opensandbox.Sandbox, agent model.Agent, session model.Session, message model.SessionMessage, sessionDir string) (string, error) {
+	req := runtimeRequest{
+		ProtocolVersion:  1,
+		SessionID:        session.ID,
+		MessageID:        message.ID,
+		Message:          message.Prompt,
+		SessionTitle:     session.Title,
+		AgentID:          agent.ID,
+		AgentName:        agent.Name,
+		SystemPromptFile: systemPromptPath,
+		SessionDir:       sessionDir,
+		Cwd:              "/workspace",
+	}
+	data, err := json.MarshalIndent(req, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	dest := path.Join("/workspace/.a3s/requests", message.ID+".json")
+	if err := sb.UploadFile(ctx, strings.NewReader(string(data)), opensandbox.UploadFileOptions{
+		FileName: message.ID + ".json",
+		Metadata: opensandbox.FileMetadata{Path: dest, Mode: 600},
+	}); err != nil {
+		return "", fmt.Errorf("upload runtime request: %w", err)
+	}
+	return dest, nil
+}
+
+func (o *Orchestrator) touchAgent(agentID string) {
+	now := time.Now().UTC()
+	updated, err := o.store.UpdateAgent(agentID, func(a *model.Agent) error {
+		a.LastActiveAt = &now
+		return nil
+	})
+	if err == nil {
+		o.BroadcastAgent(updated)
+	}
+}
+
+func (o *Orchestrator) finishMessage(sessionID, messageID, status, errText string, exitCode *int, usage model.Usage) bool {
+	now := time.Now().UTC()
+	changed := false
+	updated, err := o.store.UpdateSession(sessionID, func(s *model.Session) error {
+		idx := s.FindMessage(messageID)
+		if idx < 0 {
+			return store.ErrNotFound
+		}
+		m := &s.Messages[idx]
+		if m.Status != model.MessageStatusRunning {
+			return nil
+		}
+		m.Status = status
+		m.Error = errText
+		m.FinishedAt = &now
+		m.ExitCode = exitCode
+		if usage.TotalTokens != 0 || usage.Cost != 0 {
+			m.Usage = usage
+			addUsage(&s.Usage, usage)
+		}
+		changed = true
+		return nil
+	})
+	if err != nil {
+		return false
+	}
+	if !changed {
+		return false
+	}
+	o.BroadcastSession(updated)
+	// A runtime error event may already be in the transcript; avoid a duplicate
+	// error card when it matches the final failure message.
+	if status == model.MessageStatusFailed {
+		for _, existing := range updated.Events {
+			if existing.MessageID == messageID && existing.Type == "error" && (existing.Text == errText || strings.Contains(errText, existing.Text)) {
+				return true
+			}
+		}
+	}
+	var ev model.Event
+	ev.MessageID = messageID
+	ev.ExitCode = exitCode
+	switch status {
+	case model.MessageStatusCompleted:
+		ev.Type = "complete"
+		ev.Text = "Turn completed"
+	case model.MessageStatusFailed:
+		ev.Type = "error"
+		ev.Text = errText
+	case model.MessageStatusCancelled:
+		ev.Type = "status"
+		ev.Text = "Turn cancelled"
+	}
+	o.appendSessionEvent(sessionID, ev)
+	return true
+}
+
+func (o *Orchestrator) runMessage(ctx context.Context, sessionID, messageID string, agent model.Agent) {
 	defer func() {
-		o.releaseTask(taskID, agent.ID)
+		o.releaseRun(makeRunKey(sessionID, messageID))
 		o.Wake()
 	}()
 
-	task, ok := o.store.GetTask(taskID)
+	session, ok := o.store.GetSession(sessionID)
 	if !ok {
 		return
 	}
-	o.appendTaskEvent(taskID, model.Event{Type: "status", Text: "Starting task on " + agent.Name})
-
-	failTask := func(msg string, exitCode *int) {
-		now := time.Now().UTC()
-		_, _ = o.store.UpdateTask(taskID, func(t *model.Task) error {
-			t.Status = model.TaskStatusFailed
-			t.Error = msg
-			t.ExitCode = exitCode
-			t.FinishedAt = &now
-			return nil
-		})
-		o.appendTaskEvent(taskID, model.Event{Type: "error", Text: msg, ExitCode: exitCode})
-		if updated, ok := o.store.GetTask(taskID); ok {
-			o.BroadcastTask(updated)
-		}
-	}
-	cancelTask := func() {
-		now := time.Now().UTC()
-		_, _ = o.store.UpdateTask(taskID, func(t *model.Task) error {
-			t.Status = model.TaskStatusCancelled
-			t.Error = "cancelled"
-			t.FinishedAt = &now
-			return nil
-		})
-		o.appendTaskEvent(taskID, model.Event{Type: "status", Text: "Task cancelled"})
-		if updated, ok := o.store.GetTask(taskID); ok {
-			o.BroadcastTask(updated)
-		}
-	}
-	if ctx.Err() != nil {
-		cancelTask()
+	idx := session.FindMessage(messageID)
+	if idx < 0 {
 		return
+	}
+	message := session.Messages[idx]
+
+	o.appendSessionEvent(sessionID, model.Event{
+		MessageID: messageID,
+		Type:      "status",
+		Text:      "Starting turn on " + agent.Name,
+	})
+
+	if ctx.Err() != nil {
+		o.finishMessage(sessionID, messageID, model.MessageStatusCancelled, "cancelled", nil, model.Usage{})
+		o.touchAgent(agent.ID)
+		return
+	}
+
+	fail := func(msg string, exitCode *int) {
+		o.finishMessage(sessionID, messageID, model.MessageStatusFailed, msg, exitCode, model.Usage{})
+		o.touchAgent(agent.ID)
 	}
 
 	sb, err := o.EnsureSandbox(ctx, agent)
 	if err != nil {
 		if ctx.Err() != nil {
-			cancelTask()
+			o.finishMessage(sessionID, messageID, model.MessageStatusCancelled, "cancelled", nil, model.Usage{})
+			o.touchAgent(agent.ID)
 			return
 		}
-		failTask("could not start agent sandbox: "+err.Error(), nil)
+		fail("could not start agent sandbox: "+err.Error(), nil)
 		return
 	}
-	_, _ = o.store.UpdateTask(taskID, func(t *model.Task) error {
-		t.SandboxID = sb.ID()
+	if updated, err := o.store.UpdateSession(sessionID, func(s *model.Session) error {
+		s.SandboxID = sb.ID()
 		return nil
-	})
-	if ctx.Err() != nil {
-		cancelTask()
-		return
+	}); err == nil {
+		o.BroadcastSession(updated)
 	}
-	if err := o.prepareWorkspace(ctx, sb, agent); err != nil {
-		if ctx.Err() != nil {
-			cancelTask()
-			return
-		}
-		failTask("could not prepare agent workspace: "+err.Error(), nil)
+	if ctx.Err() != nil {
+		o.finishMessage(sessionID, messageID, model.MessageStatusCancelled, "cancelled", nil, model.Usage{})
+		o.touchAgent(agent.ID)
 		return
 	}
 
-	args := []string{
-		"pi",
-		"--mode", "json",
-		"--approve",
-		"--append-system-prompt", "/workspace/.a3s/system-prompt.md",
-		"--session-dir", "/workspace/.a3s/sessions",
-		"--session-id", "agent-" + agent.ID,
-		"--name", agent.Name,
-		"--", task.Prompt,
+	sessionDir, err := o.prepareWorkspace(ctx, sb, agent, sessionID)
+	if err != nil {
+		if ctx.Err() != nil {
+			o.finishMessage(sessionID, messageID, model.MessageStatusCancelled, "cancelled", nil, model.Usage{})
+			o.touchAgent(agent.ID)
+			return
+		}
+		fail("could not prepare agent workspace: "+err.Error(), nil)
+		return
 	}
+	requestPath, err := o.uploadRuntimeRequest(ctx, sb, agent, session, message, sessionDir)
+	if err != nil {
+		if ctx.Err() != nil {
+			o.finishMessage(sessionID, messageID, model.MessageStatusCancelled, "cancelled", nil, model.Usage{})
+			o.touchAgent(agent.ID)
+			return
+		}
+		fail("could not prepare agent request: "+err.Error(), nil)
+		return
+	}
+
+	runtimeCmd := RuntimeCommand(agent)
+	if len(runtimeCmd) == 0 || strings.TrimSpace(runtimeCmd[0]) == "" {
+		fail("agent runtime command is empty", nil)
+		return
+	}
+	runtimeCmd[0] = strings.TrimSpace(runtimeCmd[0])
+	args := append(runtimeCmd, requestPath)
 
 	envs := AgentBaseEnv(agent)
+	envs["A3S_AGENT_ID"] = agent.ID
+	envs["A3S_AGENT_NAME"] = agent.Name
+	envs["A3S_SESSION_ID"] = session.ID
+	envs["A3S_SESSION_TITLE"] = session.Title
+	envs["A3S_MESSAGE_ID"] = message.ID
+	envs["A3S_SESSION_DIR"] = sessionDir
+	envs["A3S_SYSTEM_PROMPT_FILE"] = systemPromptPath
+	envs["A3S_REQUEST_FILE"] = requestPath
+	envs["A3S_WORKSPACE"] = "/workspace"
 	envs["NO_COLOR"] = "1"
 
-	st := &piRunState{}
+	st := &runtimeRunState{}
 	var stderrTail strings.Builder
 	var commandID string
+	stdoutLines := &runtimeLineBuffer{}
+	stderrLines := &runtimeLineBuffer{}
+
+	handleStdoutLine := func(line string) {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			return
+		}
+		var ev runtimeEvent
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			o.appendSessionEvent(sessionID, model.Event{
+				MessageID: messageID,
+				Type:      "log",
+				Text:      truncateString(line, 4000),
+			})
+			return
+		}
+		o.applyRuntimeEvent(sessionID, messageID, st, ev)
+	}
+	handleStderrLine := func(line string) {
+		text := strings.TrimSpace(line)
+		if text == "" {
+			return
+		}
+		if strings.HasPrefix(text, "Warning: No project session found with id") {
+			return
+		}
+		if stderrTail.Len() < 8000 {
+			stderrTail.WriteString(text)
+			stderrTail.WriteByte('\n')
+		}
+		o.appendSessionEvent(sessionID, model.Event{
+			MessageID: messageID,
+			Type:      "log",
+			Text:      truncateString(text, 4000),
+		})
+	}
 	handlers := &opensandbox.ExecutionHandlers{
 		SkipAccumulation: true,
 		OnInit: func(e opensandbox.ExecutionInit) error {
@@ -630,28 +941,11 @@ func (o *Orchestrator) runTask(ctx context.Context, taskID string, agent model.A
 			return nil
 		},
 		OnStdout: func(m opensandbox.OutputMessage) error {
-			for _, line := range strings.Split(strings.TrimRight(m.Text, "\r\n"), "\n") {
-				if strings.TrimSpace(line) == "" {
-					continue
-				}
-				o.handlePiLine(taskID, st, line)
-			}
+			stdoutLines.feed(m.Text, handleStdoutLine)
 			return nil
 		},
 		OnStderr: func(m opensandbox.OutputMessage) error {
-			text := strings.TrimSpace(m.Text)
-			if text == "" {
-				return nil
-			}
-			// The first run of a new Pi session emits a benign informational warning.
-			if strings.HasPrefix(text, "Warning: No project session found with id") {
-				return nil
-			}
-			if stderrTail.Len() < 8000 {
-				stderrTail.WriteString(text)
-				stderrTail.WriteByte('\n')
-			}
-			o.appendTaskEvent(taskID, model.Event{Type: "log", Text: truncateString(text, 4000)})
+			stderrLines.feed(m.Text, handleStderrLine)
 			return nil
 		},
 	}
@@ -662,14 +956,13 @@ func (o *Orchestrator) runTask(ctx context.Context, taskID string, agent model.A
 		Envs: envs,
 	}, handlers)
 
+	stdoutLines.flush(handleStdoutLine)
+	stderrLines.flush(handleStderrLine)
+
 	if ctx.Err() != nil {
 		o.interruptCommand(sb, commandID)
-		cancelTask()
-		if updated, ok := o.store.GetAgent(agent.ID); ok {
-			now := time.Now().UTC()
-			updated.LastActiveAt = &now
-			_, _ = o.store.UpdateAgent(agent.ID, func(a *model.Agent) error { a.LastActiveAt = &now; return nil })
-		}
+		o.finishMessage(sessionID, messageID, model.MessageStatusCancelled, "cancelled", nil, st.usage)
+		o.touchAgent(agent.ID)
 		return
 	}
 
@@ -677,59 +970,31 @@ func (o *Orchestrator) runTask(ctx context.Context, taskID string, agent model.A
 	if execResult != nil && execResult.ExitCode != nil {
 		exitCode = *execResult.ExitCode
 	}
-	if execResult != nil && execResult.Error != nil && exitCode == 0 {
-		if execResult.Error.ExitCode != nil {
-			exitCode = *execResult.Error.ExitCode
-		}
+	if execResult != nil && execResult.Error != nil && exitCode == 0 && execResult.Error.ExitCode != nil {
+		exitCode = *execResult.Error.ExitCode
 	}
 	var failure string
 	if runErr != nil {
 		failure = runErr.Error()
 	}
 	if failure == "" && exitCode != 0 {
-		failure = fmt.Sprintf("pi exited with code %d", exitCode)
+		failure = fmt.Sprintf("agent runtime exited with code %d", exitCode)
+	}
+	if failure == "" && st.hadError {
+		failure = st.lastError
+		exitCode = 1
 	}
 	if failure != "" && stderrTail.Len() > 0 {
 		failure += ": " + truncateString(strings.TrimSpace(stderrTail.String()), 2000)
 	}
-	if execResult != nil && execResult.Error != nil && failure == "" {
+	if failure == "" && execResult != nil && execResult.Error != nil {
 		failure = execResult.Error.Name + ": " + execResult.Error.Value
 	}
 
-	now := time.Now().UTC()
 	if failure != "" {
-		_, _ = o.store.UpdateTask(taskID, func(t *model.Task) error {
-			t.Status = model.TaskStatusFailed
-			t.Error = failure
-			t.ExitCode = &exitCode
-			t.FinishedAt = &now
-			t.Usage = st.usage
-			if st.finalText != "" {
-				t.FinalText = st.finalText
-			}
-			return nil
-		})
-		o.appendTaskEvent(taskID, model.Event{Type: "error", Text: failure, ExitCode: &exitCode})
+		o.finishMessage(sessionID, messageID, model.MessageStatusFailed, failure, &exitCode, st.usage)
 	} else {
-		_, _ = o.store.UpdateTask(taskID, func(t *model.Task) error {
-			t.Status = model.TaskStatusCompleted
-			t.ExitCode = &exitCode
-			t.FinishedAt = &now
-			t.Usage = st.usage
-			t.FinalText = st.finalText
-			t.Error = ""
-			return nil
-		})
-		o.appendTaskEvent(taskID, model.Event{Type: "complete", Text: "Task completed", ExitCode: &exitCode})
+		o.finishMessage(sessionID, messageID, model.MessageStatusCompleted, "", &exitCode, st.usage)
 	}
-	if updated, ok := o.store.GetTask(taskID); ok {
-		o.BroadcastTask(updated)
-	}
-	_, _ = o.store.UpdateAgent(agent.ID, func(a *model.Agent) error {
-		a.LastActiveAt = &now
-		return nil
-	})
-	if updatedAgent, ok := o.store.GetAgent(agent.ID); ok {
-		o.BroadcastAgent(updatedAgent)
-	}
+	o.touchAgent(agent.ID)
 }

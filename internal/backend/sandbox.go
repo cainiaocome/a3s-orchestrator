@@ -14,13 +14,25 @@ import (
 	"a3s/orchestrator/internal/model"
 )
 
+// DefaultRuntimeCommand is the executable convention implemented by agent
+// images when the agent config does not override runtime.
+const DefaultRuntimeCommand = "/opt/a3s/agent/run"
+
+// RuntimeCommand returns the argv prefix used to start an agent runtime.
+func RuntimeCommand(agent model.Agent) []string {
+	if len(agent.Runtime) > 0 {
+		return model.CopyStrings(agent.Runtime)
+	}
+	return []string{DefaultRuntimeCommand}
+}
+
 // AgentBaseEnv returns the environment injected into every agent command.
 func AgentBaseEnv(agent model.Agent) map[string]string {
 	env := map[string]string{
-		"ORCHESTRATOR_AGENT_ID":   agent.ID,
-		"ORCHESTRATOR_AGENT_NAME": agent.Name,
-		"HOME":                    "/root",
-		"PI_SKIP_VERSION_CHECK":   "1",
+		"A3S_AGENT_ID":   agent.ID,
+		"A3S_AGENT_NAME": agent.Name,
+		"A3S_WORKSPACE":  "/workspace",
+		"HOME":           "/root",
 	}
 	for k, v := range agent.Env {
 		env[k] = v

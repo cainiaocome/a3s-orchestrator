@@ -11,6 +11,7 @@ function makeDefaultAgents() {
       description: 'Builds things in its sandbox.',
       systemPrompt: 'You are Adam, a careful builder.',
       image: 'ghcr.io/cainiaocome/a3s-agent/adam:latest',
+      runtime: ['/opt/a3s/agent/run'],
       status: 'running',
       sandboxId: 'sb-adam-1',
       env: { EDITOR: 'nano', GIT_AUTHOR_NAME: 'Adam', CORALBRICKS_API_KEY: '********' },
@@ -29,6 +30,7 @@ function makeDefaultAgents() {
       description: 'Reviews code and catches regressions.',
       systemPrompt: 'You are Atlas, a strict reviewer.',
       image: 'ghcr.io/cainiaocome/a3s-agent/atlas:latest',
+      runtime: [],
       status: 'stopped',
       sandboxId: '',
       env: {},
@@ -40,89 +42,146 @@ function makeDefaultAgents() {
   ];
 }
 
-function makeDefaultTasks() {
+function makeDefaultSessions() {
   return [
     {
-      id: 'tsk_run',
-      title: 'Running task',
-      prompt: 'Run a long build and report back.',
+      id: 'ses_run',
+      title: 'Running session',
       agentId: 'agt_adam',
       agentName: 'Adam',
       status: 'running',
       createdAt: iso(-120),
-      startedAt: iso(-115),
+      updatedAt: iso(-30),
+      lastActiveAt: iso(-30),
       sandboxId: 'sb-adam-1',
-      steerOf: '',
+      messages: [
+        {
+          id: 'msg_run',
+          prompt: 'Run a long build and report back.',
+          status: 'running',
+          createdAt: iso(-120),
+          startedAt: iso(-115),
+          usage: { input: 100, output: 50, cacheRead: 10, cacheWrite: 0, totalTokens: 160, cost: 0.0123 },
+        },
+      ],
       events: [
-        { seq: 1, type: 'status', text: 'Starting task on Adam', timestamp: iso(-115) },
-        { seq: 2, type: 'assistant', text: 'Working **hard** on it.', timestamp: iso(-110) },
-        { seq: 3, type: 'tool_start', toolCallId: 'call_1', toolName: 'bash', args: { command: 'sleep 60' }, timestamp: iso(-109) },
+        { seq: 1, messageId: 'msg_run', type: 'user', text: 'Run a long build and report back.', timestamp: iso(-120) },
+        { seq: 2, messageId: 'msg_run', type: 'status', text: 'Starting turn on Adam', timestamp: iso(-115) },
+        { seq: 3, messageId: 'msg_run', type: 'assistant', text: 'Working **hard** on it.', timestamp: iso(-110) },
+        { seq: 4, messageId: 'msg_run', type: 'tool_start', toolCallId: 'call_1', toolName: 'bash', args: { command: 'sleep 60' }, timestamp: iso(-109) },
       ],
       usage: { input: 100, output: 50, cacheRead: 10, cacheWrite: 0, totalTokens: 160, cost: 0.0123 },
     },
     {
-      id: 'tsk_done',
-      title: 'Completed task',
-      prompt: 'Say hello using a code block.',
+      id: 'ses_done',
+      title: 'Completed session',
       agentId: 'agt_adam',
       agentName: 'Adam',
-      status: 'completed',
+      status: 'idle',
       createdAt: iso(-600),
-      startedAt: iso(-590),
-      finishedAt: iso(-580),
-      exitCode: 0,
+      updatedAt: iso(-570),
+      lastActiveAt: iso(-570),
       sandboxId: 'sb-adam-1',
+      messages: [
+        {
+          id: 'msg_done_1',
+          prompt: 'Say hello using a code block.',
+          status: 'completed',
+          createdAt: iso(-600),
+          startedAt: iso(-595),
+          finishedAt: iso(-590),
+          exitCode: 0,
+          usage: { input: 200, output: 80, cacheRead: 20, cacheWrite: 5, totalTokens: 305, cost: 0.0456 },
+        },
+        {
+          id: 'msg_done_2',
+          prompt: 'Now summarize it.',
+          status: 'completed',
+          createdAt: iso(-590),
+          startedAt: iso(-589),
+          finishedAt: iso(-570),
+          exitCode: 0,
+          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0 },
+        },
+      ],
       events: [
-        { seq: 1, type: 'assistant', text: 'Sure — `hello` from **Adam**.\n\n```js\nconsole.log("hello");\n```', timestamp: iso(-590) },
-        { seq: 2, type: 'thinking', text: 'The user wants a greeting.', timestamp: iso(-589) },
-        { seq: 3, type: 'tool_start', toolCallId: 'call_2', toolName: 'bash', args: { command: 'echo hi' }, timestamp: iso(-585) },
-        { seq: 4, type: 'tool_result', toolCallId: 'call_2', toolName: 'bash', result: 'hi\n', isError: false, durationMs: 12, timestamp: iso(-584) },
-        { seq: 5, type: 'status', text: 'Finishing task', timestamp: iso(-583) },
-        { seq: 6, type: 'log', text: 'session saved', timestamp: iso(-582) },
-        { seq: 7, type: 'complete', text: 'Task completed', timestamp: iso(-580) },
+        { seq: 1, messageId: 'msg_done_1', type: 'user', text: 'Say hello using a code block.', timestamp: iso(-600) },
+        { seq: 2, messageId: 'msg_done_1', type: 'assistant', text: 'Sure — `hello` from **Adam**.\n\n```js\nconsole.log("hello");\n```', timestamp: iso(-590) },
+        { seq: 3, messageId: 'msg_done_1', type: 'thinking', text: 'The user wants a greeting.', timestamp: iso(-589) },
+        { seq: 4, messageId: 'msg_done_1', type: 'tool_start', toolCallId: 'call_2', toolName: 'bash', args: { command: 'echo hi' }, timestamp: iso(-585) },
+        { seq: 5, messageId: 'msg_done_1', type: 'tool_result', toolCallId: 'call_2', toolName: 'bash', result: 'hi\n', isError: false, durationMs: 12, timestamp: iso(-584) },
+        { seq: 6, messageId: 'msg_done_1', type: 'status', text: 'Finishing turn', timestamp: iso(-583) },
+        { seq: 7, messageId: 'msg_done_1', type: 'log', text: 'session saved', timestamp: iso(-582) },
+        { seq: 8, messageId: 'msg_done_1', type: 'complete', text: 'Turn completed', timestamp: iso(-580) },
+        { seq: 9, messageId: 'msg_done_2', type: 'user', text: 'Now summarize it.', timestamp: iso(-590) },
+        { seq: 10, messageId: 'msg_done_2', type: 'assistant', text: 'Summary: hello printed from **Adam**.', timestamp: iso(-570) },
+        { seq: 11, messageId: 'msg_done_2', type: 'complete', text: 'Turn completed', timestamp: iso(-570) },
       ],
       usage: { input: 200, output: 80, cacheRead: 20, cacheWrite: 5, totalTokens: 305, cost: 0.0456 },
     },
     {
-      id: 'tsk_fail',
-      title: 'Failed task',
-      prompt: 'Trigger a failure.',
+      id: 'ses_fail',
+      title: 'Failed session',
       agentId: 'agt_atlas',
       agentName: 'Atlas',
-      status: 'failed',
+      status: 'error',
       createdAt: iso(-900),
-      startedAt: iso(-895),
-      finishedAt: iso(-890),
-      exitCode: 1,
-      error: 'provider returned 500',
+      updatedAt: iso(-890),
+      lastActiveAt: iso(-890),
+      lastError: 'provider returned 500',
       sandboxId: 'sb-atlas-1',
+      messages: [
+        {
+          id: 'msg_fail',
+          prompt: 'Trigger a failure.',
+          status: 'failed',
+          createdAt: iso(-900),
+          startedAt: iso(-895),
+          finishedAt: iso(-890),
+          exitCode: 1,
+          error: 'provider returned 500',
+          usage: { input: 10, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: 0 },
+        },
+      ],
       events: [
-        { seq: 1, type: 'tool_start', toolCallId: 'call_3', toolName: 'bash', args: { command: 'false' }, timestamp: iso(-894) },
-        { seq: 2, type: 'tool_result', toolCallId: 'call_3', toolName: 'bash', result: 'exit status 1', isError: true, durationMs: 4, timestamp: iso(-893) },
-        { seq: 3, type: 'error', text: 'provider returned 500', timestamp: iso(-890) },
+        { seq: 1, messageId: 'msg_fail', type: 'user', text: 'Trigger a failure.', timestamp: iso(-900) },
+        { seq: 2, messageId: 'msg_fail', type: 'tool_start', toolCallId: 'call_3', toolName: 'bash', args: { command: 'false' }, timestamp: iso(-894) },
+        { seq: 3, messageId: 'msg_fail', type: 'tool_result', toolCallId: 'call_3', toolName: 'bash', result: 'exit status 1', isError: true, durationMs: 4, timestamp: iso(-893) },
+        { seq: 4, messageId: 'msg_fail', type: 'error', text: 'provider returned 500', timestamp: iso(-890) },
       ],
       usage: { input: 10, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: 0 },
     },
     {
-      id: 'tsk_queue',
-      title: 'Queued task',
-      prompt: 'Wait in the queue.',
+      id: 'ses_queue',
+      title: 'Queued session',
       agentId: 'agt_atlas',
       agentName: 'Atlas',
       status: 'queued',
       createdAt: iso(-300),
-      events: [],
+      updatedAt: iso(-300),
+      messages: [
+        { id: 'msg_queue', prompt: 'Wait in the queue.', status: 'queued', createdAt: iso(-300), usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0 } },
+      ],
+      events: [
+        { seq: 1, messageId: 'msg_queue', type: 'user', text: 'Wait in the queue.', timestamp: iso(-300) },
+      ],
       usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0 },
     },
     {
-      id: 'tsk_cancel',
-      title: 'Cancelled task',
-      prompt: 'Cancelled earlier.',
+      id: 'ses_idle',
+      title: 'Idle session',
       agentId: 'agt_adam',
       agentName: 'Adam',
-      status: 'cancelled',
+      status: 'idle',
       createdAt: iso(-1500),
-      events: [{ seq: 1, type: 'status', text: 'Cancelled', timestamp: iso(-1490) }],
+      updatedAt: iso(-1490),
+      messages: [
+        { id: 'msg_idle', prompt: 'Planning notes.', status: 'completed', createdAt: iso(-1500), startedAt: iso(-1499), finishedAt: iso(-1490), usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0 } },
+      ],
+      events: [
+        { seq: 1, messageId: 'msg_idle', type: 'user', text: 'Planning notes.', timestamp: iso(-1500) },
+        { seq: 2, messageId: 'msg_idle', type: 'complete', text: 'Turn completed', timestamp: iso(-1490) },
+      ],
       usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0 },
     },
   ];
@@ -132,39 +191,78 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-function statsFor(agents, tasks) {
+function sessionSummary(session) {
+  return {
+    id: session.id,
+    title: session.title || '',
+    agentId: session.agentId,
+    agentName: session.agentName || '',
+    status: session.status,
+    createdAt: session.createdAt,
+    updatedAt: session.updatedAt,
+    lastActiveAt: session.lastActiveAt,
+    lastError: session.lastError || '',
+    usage: session.usage || { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0 },
+    messageCount: (session.messages || []).length,
+    eventCount: (session.events || []).length,
+  };
+}
+
+function statsFor(agents, sessions) {
   const stats = {
     agentsTotal: agents.length, agentsRunning: 0, agentsError: 0,
-    tasksTotal: tasks.length, tasksActive: 0, tasksQueued: 0, tasksRunning: 0,
-    tasksCompleted: 0, tasksFailed: 0, totalTokens: 0, totalCost: 0,
+    sessionsTotal: sessions.length, sessionsActive: 0, sessionsQueued: 0,
+    sessionsRunning: 0, sessionsIdle: 0, sessionsError: 0,
+    totalTokens: 0, totalCost: 0,
   };
   for (const a of agents) {
     if (a.status === 'running') stats.agentsRunning++;
     if (a.status === 'error') stats.agentsError++;
   }
-  for (const t of tasks) {
-    if (t.status === 'queued') stats.tasksQueued++;
-    if (t.status === 'running') stats.tasksRunning++;
-    if (t.status === 'completed') stats.tasksCompleted++;
-    if (t.status === 'failed') stats.tasksFailed++;
-    stats.totalTokens += Number(t.usage?.totalTokens || 0);
-    stats.totalCost += Number(t.usage?.cost || 0);
+  for (const s of sessions) {
+    if (s.status === 'queued') stats.sessionsQueued++;
+    if (s.status === 'running') stats.sessionsRunning++;
+    if (s.status === 'idle') stats.sessionsIdle++;
+    if (s.status === 'error') stats.sessionsError++;
+    stats.totalTokens += Number(s.usage?.totalTokens || 0);
+    stats.totalCost += Number(s.usage?.cost || 0);
   }
-  stats.tasksActive = stats.tasksQueued + stats.tasksRunning;
+  stats.sessionsActive = stats.sessionsQueued + stats.sessionsRunning;
   return stats;
+}
+
+function refreshSessionStatus(session) {
+  const running = session.messages.some(m => m.status === 'running');
+  const queued = session.messages.some(m => m.status === 'queued');
+  const last = session.messages[session.messages.length - 1];
+  if (running) session.status = 'running';
+  else if (queued) session.status = 'queued';
+  else if (last && last.status === 'failed') {
+    session.status = 'error';
+    session.lastError = last.error || '';
+  } else {
+    session.status = 'idle';
+    session.lastError = '';
+  }
+  session.updatedAt = iso();
+}
+
+function nextEventSeq(session) {
+  return (session.events || []).reduce((max, ev) => Math.max(max, ev.seq || 0), 0) + 1;
 }
 
 async function mockApp(page, options = {}) {
   const state = {
     apiKey: options.apiKey || 'test-key',
     agents: clone(options.agents ?? makeDefaultAgents()),
-    tasks: clone(options.tasks ?? makeDefaultTasks()),
+    sessions: clone(options.sessions ?? makeDefaultSessions()),
     maxParallel: options.maxParallel || 4,
     requests: [],
     failNext: {},
     sse: options.sse || [],
     sseDelayMs: options.sseDelayMs || 0,
-    nextTask: 1,
+    nextSession: 1,
+    nextMessage: 100,
     nextAgent: 1,
     _sseServed: 0,
   };
@@ -187,7 +285,7 @@ async function mockApp(page, options = {}) {
   };
   const lastRequest = (method, path) => [...state.requests].reverse().find(r => r.method === method && r.path === path);
   const agentView = (a) => a;
-  const taskSummary = (t) => ({ ...t });
+  const findSession = (id) => state.sessions.find(s => s.id === id);
 
   await page.route('**/api/v1/**', async (route) => {
     const req = route.request();
@@ -214,7 +312,13 @@ async function mockApp(page, options = {}) {
       if (state.sseDelayMs) await new Promise(resolve => setTimeout(resolve, state.sseDelayMs));
       const frames = [': connected\n\n'];
       if (state._sseServed === 1) {
-        for (const msg of state.sse) frames.push(`data: ${JSON.stringify(msg)}\n\n`);
+        for (const msg of state.sse) {
+          if (msg.type === 'session.updated') {
+            const session = findSession(msg.data?.id);
+            if (session) Object.assign(session, msg.data);
+          }
+          frames.push(`data: ${JSON.stringify(msg)}\n\n`);
+        }
       }
       return route.fulfill({
         status: 200,
@@ -229,72 +333,138 @@ async function mockApp(page, options = {}) {
 
     if (method === 'GET' && url.pathname === '/api/v1/overview') {
       return json(route, 200, {
-        version: '0.1.0',
-        stats: statsFor(state.agents, state.tasks),
+        version: '0.2.0',
+        stats: statsFor(state.agents, state.sessions),
         agents: state.agents.map(agentView),
-        recentTasks: state.tasks.slice(0, 8).map(taskSummary),
+        recentSessions: state.sessions.slice(0, 8).map(sessionSummary),
         maxParallel: state.maxParallel,
       });
     }
     if (method === 'GET' && url.pathname === '/api/v1/agents') {
       return json(route, 200, { items: state.agents.map(agentView) });
     }
-    if (method === 'GET' && url.pathname === '/api/v1/tasks') {
+    if (method === 'GET' && url.pathname === '/api/v1/sessions') {
       const agentId = url.searchParams.get('agentId');
       const status = url.searchParams.get('status');
-      const items = state.tasks.filter(t => (!agentId || t.agentId === agentId) && (!status || t.status === status)).map(taskSummary);
+      const items = state.sessions
+        .filter(s => (!agentId || s.agentId === agentId) && (!status || s.status === status))
+        .map(sessionSummary);
       return json(route, 200, { items });
     }
-    if (method === 'POST' && url.pathname === '/api/v1/tasks') {
-      if (!body || !String(body.prompt || '').trim()) return error(route, 400, 'VALIDATION_ERROR', 'prompt is required');
-      const agent = state.agents.find(a => a.id === body.agentId) || state.agents[0];
-      if (!agent) return error(route, 400, 'NO_AGENT', 'Create an agent before starting a task');
-      if (body.agentId && !state.agents.some(a => a.id === body.agentId)) return error(route, 404, 'AGENT_NOT_FOUND', 'Agent not found');
-      const prompt = String(body.prompt).trim();
-      const title = String(body.title || '').trim() || prompt.split(/\r?\n/)[0].slice(0, 80);
-      const task = {
-        id: `tsk_new_${state.nextTask++}`,
+    if (method === 'POST' && url.pathname === '/api/v1/sessions') {
+      if (!body || !String(body.agentId || '').trim()) return error(route, 400, 'VALIDATION_ERROR', 'agentId is required');
+      const agent = state.agents.find(a => a.id === body.agentId);
+      if (!agent) return error(route, 404, 'AGENT_NOT_FOUND', 'Agent not found');
+      const message = String(body.message || '').trim();
+      const title = String(body.title || '').trim() || (message ? message.split(/\r?\n/)[0].slice(0, 80) : '');
+      const session = {
+        id: `ses_new_${state.nextSession++}`,
         title,
-        prompt,
         agentId: agent.id,
         agentName: agent.name,
-        status: 'queued',
+        status: 'idle',
         createdAt: iso(),
-        steerOf: '',
+        updatedAt: iso(),
+        messages: [],
         events: [],
         usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0 },
       };
-      state.tasks.unshift(task);
-      return json(route, 201, taskSummary(task));
+      if (message) {
+        const msgId = `msg_new_${state.nextMessage++}`;
+        session.messages.push({
+          id: msgId,
+          prompt: message,
+          status: 'queued',
+          createdAt: iso(),
+          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0 },
+        });
+        session.events.push({ seq: 1, messageId: msgId, type: 'user', text: message, timestamp: iso() });
+      }
+      refreshSessionStatus(session);
+      state.sessions.unshift(session);
+      return json(route, 201, session);
     }
-    const taskMatch = url.pathname.match(/^\/api\/v1\/tasks\/([^/]+)$/);
-    if (taskMatch) {
-      const id = decodeURIComponent(taskMatch[1]);
-      const idx = state.tasks.findIndex(t => t.id === id);
-      if (method === 'GET') {
-        if (idx < 0) return error(route, 404, 'TASK_NOT_FOUND', 'Task not found');
-        return json(route, 200, state.tasks[idx]);
+    const sessionMatch = url.pathname.match(/^\/api\/v1\/sessions\/([^/]+)$/);
+    if (sessionMatch) {
+      const id = decodeURIComponent(sessionMatch[1]);
+      const session = findSession(id);
+      if (!session) return error(route, 404, 'SESSION_NOT_FOUND', 'Session not found');
+      if (method === 'GET') return json(route, 200, session);
+      if (method === 'PATCH') {
+        if (body && body.title !== undefined) session.title = String(body.title).trim();
+        session.updatedAt = iso();
+        return json(route, 200, session);
       }
       if (method === 'DELETE') {
-        if (idx < 0) return error(route, 404, 'TASK_NOT_FOUND', 'Task not found');
-        state.tasks.splice(idx, 1);
+        state.sessions.splice(state.sessions.indexOf(session), 1);
         return json(route, 200, { ok: true });
       }
     }
-    const cancelMatch = url.pathname.match(/^\/api\/v1\/tasks\/([^/]+)\/cancel$/);
-    if (method === 'POST' && cancelMatch) {
-      const id = decodeURIComponent(cancelMatch[1]);
-      const task = state.tasks.find(t => t.id === id);
-      if (!task) return error(route, 404, 'TASK_NOT_FOUND', 'Task not found');
-      task.status = 'cancelled';
-      task.finishedAt = iso();
-      return json(route, 200, taskSummary(task));
+    const msgMatch = url.pathname.match(/^\/api\/v1\/sessions\/([^/]+)\/messages$/);
+    if (method === 'POST' && msgMatch) {
+      const session = findSession(decodeURIComponent(msgMatch[1]));
+      if (!session) return error(route, 404, 'SESSION_NOT_FOUND', 'Session not found');
+      const message = String(body?.message || '').trim();
+      if (!message) return error(route, 400, 'VALIDATION_ERROR', 'message is required');
+      const mode = String(body?.mode || 'auto').toLowerCase();
+      if (!['auto', 'queue', 'steer', 'follow_up'].includes(mode)) {
+        return error(route, 400, 'VALIDATION_ERROR', 'mode must be auto, queue, steer or follow_up');
+      }
+      const running = session.messages.find(m => m.status === 'running');
+      let steerOf = '';
+      if (running && (mode === 'auto' || mode === 'steer')) {
+        const now = iso();
+        running.status = 'cancelled';
+        running.error = 'cancelled';
+        running.finishedAt = now;
+        steerOf = running.id;
+        session.events.push({ seq: nextEventSeq(session), messageId: running.id, type: 'status', text: 'Turn cancelled', timestamp: now });
+      }
+      const msgId = `msg_new_${state.nextMessage++}`;
+      const now = iso();
+      session.messages.push({
+        id: msgId,
+        prompt: message,
+        status: 'queued',
+        steerOf,
+        createdAt: now,
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0 },
+      });
+      if (!String(session.title || '').trim()) session.title = message.split(/\r?\n/)[0].slice(0, 80);
+      session.events.push({ seq: nextEventSeq(session), messageId: msgId, type: 'user', text: message, timestamp: now });
+      refreshSessionStatus(session);
+      return json(route, 201, session);
     }
-    const eventsMatch = url.pathname.match(/^\/api\/v1\/tasks\/([^/]+)\/events$/);
+    const cancelMatch = url.pathname.match(/^\/api\/v1\/sessions\/([^/]+)\/cancel$/);
+    if (method === 'POST' && cancelMatch) {
+      const session = findSession(decodeURIComponent(cancelMatch[1]));
+      if (!session) return error(route, 404, 'SESSION_NOT_FOUND', 'Session not found');
+      let cancelledAny = false;
+      for (const msg of session.messages) {
+        if (msg.status === 'running' || msg.status === 'queued') {
+          const wasRunning = msg.status === 'running';
+          msg.status = 'cancelled';
+          msg.error = 'cancelled';
+          msg.finishedAt = iso();
+          session.events.push({
+            seq: nextEventSeq(session),
+            messageId: msg.id,
+            type: 'status',
+            text: wasRunning ? 'Turn cancelled' : 'Message cancelled before start',
+            timestamp: iso(),
+          });
+          cancelledAny = true;
+        }
+      }
+      if (!cancelledAny) return error(route, 400, 'CANCEL_FAILED', 'session is idle');
+      refreshSessionStatus(session);
+      return json(route, 200, session);
+    }
+    const eventsMatch = url.pathname.match(/^\/api\/v1\/sessions\/([^/]+)\/events$/);
     if (method === 'GET' && eventsMatch) {
-      const task = state.tasks.find(t => t.id === decodeURIComponent(eventsMatch[1]));
-      if (!task) return error(route, 404, 'TASK_NOT_FOUND', 'Task not found');
-      return json(route, 200, { items: task.events || [] });
+      const session = findSession(decodeURIComponent(eventsMatch[1]));
+      if (!session) return error(route, 404, 'SESSION_NOT_FOUND', 'Session not found');
+      return json(route, 200, { items: session.events || [] });
     }
     if (method === 'POST' && url.pathname === '/api/v1/agents') {
       const data = body || {};
@@ -307,6 +477,7 @@ async function mockApp(page, options = {}) {
         description: String(data.description || '').trim(),
         systemPrompt: String(data.systemPrompt || '').trim(),
         image: String(data.image).trim(),
+        runtime: data.runtime || [],
         status: 'stopped',
         sandboxId: '',
         env: data.env || {},
@@ -356,30 +527,6 @@ async function mockApp(page, options = {}) {
       const container = `sandbox-${agent.sandboxId || id}`;
       return json(route, 200, { container, command: `docker exec -it ${container} /bin/bash` });
     }
-    const msgMatch = url.pathname.match(/^\/api\/v1\/agents\/([^/]+)\/messages$/);
-    if (method === 'POST' && msgMatch) {
-      const id = decodeURIComponent(msgMatch[1]);
-      const agent = state.agents.find(a => a.id === id);
-      if (!agent) return error(route, 404, 'AGENT_NOT_FOUND', 'Agent not found');
-      const message = String(body?.message || '').trim();
-      if (!message) return error(route, 400, 'VALIDATION_ERROR', 'message is required');
-      const running = state.tasks.find(t => t.agentId === id && t.status === 'running');
-      const steer = body?.mode === 'steer' || (body?.mode === 'auto' && running);
-      const task = {
-        id: `tsk_steer_${state.nextTask++}`,
-        title: String(body?.title || '').trim() || message.split(/\r?\n/)[0].slice(0, 80),
-        prompt: message,
-        agentId: agent.id,
-        agentName: agent.name,
-        status: 'queued',
-        createdAt: iso(),
-        steerOf: steer && running ? running.id : '',
-        events: [],
-        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0 },
-      };
-      state.tasks.unshift(task);
-      return json(route, 201, taskSummary(task));
-    }
     const execMatch = url.pathname.match(/^\/api\/v1\/agents\/([^/]+)\/exec$/);
     if (method === 'POST' && execMatch) {
       return json(route, 200, { exitCode: 0, stdout: '', stderr: '', error: '' });
@@ -419,7 +566,7 @@ module.exports = {
   expect,
   mockApp,
   makeDefaultAgents,
-  makeDefaultTasks,
+  makeDefaultSessions,
   collectPageErrors,
   iso,
 };

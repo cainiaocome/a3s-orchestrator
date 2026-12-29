@@ -41,17 +41,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/agents/{id}", s.auth(s.handleDeleteAgent))
 	mux.HandleFunc("POST /api/v1/agents/{id}/start", s.auth(s.handleStartAgent))
 	mux.HandleFunc("POST /api/v1/agents/{id}/stop", s.auth(s.handleStopAgent))
-	mux.HandleFunc("POST /api/v1/agents/{id}/messages", s.auth(s.handleAgentMessage))
+	mux.HandleFunc("POST /api/v1/agents/{id}/sessions", s.auth(s.handleCreateAgentSession))
 	mux.HandleFunc("POST /api/v1/agents/{id}/exec", s.auth(s.handleAgentExec))
 	mux.HandleFunc("GET /api/v1/agents/{id}/shell", s.auth(s.handleAgentShell))
-	mux.HandleFunc("POST /api/v1/agents/{id}/tasks", s.auth(s.handleCreateAgentTask))
 
-	mux.HandleFunc("GET /api/v1/tasks", s.auth(s.handleListTasks))
-	mux.HandleFunc("POST /api/v1/tasks", s.auth(s.handleCreateTask))
-	mux.HandleFunc("GET /api/v1/tasks/{id}", s.auth(s.handleGetTask))
-	mux.HandleFunc("DELETE /api/v1/tasks/{id}", s.auth(s.handleDeleteTask))
-	mux.HandleFunc("POST /api/v1/tasks/{id}/cancel", s.auth(s.handleCancelTask))
-	mux.HandleFunc("GET /api/v1/tasks/{id}/events", s.auth(s.handleTaskEvents))
+	mux.HandleFunc("GET /api/v1/sessions", s.auth(s.handleListSessions))
+	mux.HandleFunc("POST /api/v1/sessions", s.auth(s.handleCreateSession))
+	mux.HandleFunc("GET /api/v1/sessions/{id}", s.auth(s.handleGetSession))
+	mux.HandleFunc("PATCH /api/v1/sessions/{id}", s.auth(s.handleUpdateSession))
+	mux.HandleFunc("DELETE /api/v1/sessions/{id}", s.auth(s.handleDeleteSession))
+	mux.HandleFunc("POST /api/v1/sessions/{id}/messages", s.auth(s.handleSessionMessage))
+	mux.HandleFunc("POST /api/v1/sessions/{id}/cancel", s.auth(s.handleCancelSession))
+	mux.HandleFunc("GET /api/v1/sessions/{id}/events", s.auth(s.handleSessionEvents))
 
 	mux.HandleFunc("/", s.handleWeb)
 	return loggingMiddleware(mux)
@@ -132,37 +133,37 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":  "ok",
 		"service": "a3s-orchestrator",
-		"version": "0.1.0",
+		"version": "0.2.0",
 		"time":    time.Now().UTC(),
 	})
 }
 
 type OverviewStats struct {
-	AgentsTotal    int     `json:"agentsTotal"`
-	AgentsRunning  int     `json:"agentsRunning"`
-	AgentsError    int     `json:"agentsError"`
-	TasksTotal     int     `json:"tasksTotal"`
-	TasksActive    int     `json:"tasksActive"`
-	TasksQueued    int     `json:"tasksQueued"`
-	TasksRunning   int     `json:"tasksRunning"`
-	TasksCompleted int     `json:"tasksCompleted"`
-	TasksFailed    int     `json:"tasksFailed"`
-	TotalTokens    int     `json:"totalTokens"`
-	TotalCost      float64 `json:"totalCost"`
+	AgentsTotal     int     `json:"agentsTotal"`
+	AgentsRunning   int     `json:"agentsRunning"`
+	AgentsError     int     `json:"agentsError"`
+	SessionsTotal   int     `json:"sessionsTotal"`
+	SessionsActive  int     `json:"sessionsActive"`
+	SessionsQueued  int     `json:"sessionsQueued"`
+	SessionsRunning int     `json:"sessionsRunning"`
+	SessionsIdle    int     `json:"sessionsIdle"`
+	SessionsError   int     `json:"sessionsError"`
+	TotalTokens     int     `json:"totalTokens"`
+	TotalCost       float64 `json:"totalCost"`
 }
 
 type Overview struct {
-	Version     string              `json:"version"`
-	Stats       OverviewStats       `json:"stats"`
-	Agents      []model.AgentView   `json:"agents"`
-	RecentTasks []model.TaskSummary `json:"recentTasks"`
-	MaxParallel int                 `json:"maxParallel"`
+	Version        string                 `json:"version"`
+	Stats          OverviewStats          `json:"stats"`
+	Agents         []model.AgentView      `json:"agents"`
+	RecentSessions []model.SessionSummary `json:"recentSessions"`
+	MaxParallel    int                    `json:"maxParallel"`
 }
 
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	agents := s.store.ListAgents()
-	tasks := s.store.ListTasks("", "")
-	stats := OverviewStats{AgentsTotal: len(agents), TasksTotal: len(tasks)}
+	sessions := s.store.ListSessions("", "")
+	stats := OverviewStats{AgentsTotal: len(agents), SessionsTotal: len(sessions)}
 	for _, a := range agents {
 		switch a.Status {
 		case model.AgentStatusRunning:
@@ -171,31 +172,31 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 			stats.AgentsError++
 		}
 	}
-	for _, t := range tasks {
-		switch t.Status {
-		case model.TaskStatusQueued:
-			stats.TasksQueued++
-		case model.TaskStatusRunning:
-			stats.TasksRunning++
-		case model.TaskStatusCompleted:
-			stats.TasksCompleted++
-		case model.TaskStatusFailed:
-			stats.TasksFailed++
+	for _, session := range sessions {
+		switch session.Status {
+		case model.SessionStatusQueued:
+			stats.SessionsQueued++
+		case model.SessionStatusRunning:
+			stats.SessionsRunning++
+		case model.SessionStatusIdle:
+			stats.SessionsIdle++
+		case model.SessionStatusError:
+			stats.SessionsError++
 		}
-		stats.TotalTokens += t.Usage.TotalTokens
-		stats.TotalCost += t.Usage.Cost
+		stats.TotalTokens += session.Usage.TotalTokens
+		stats.TotalCost += session.Usage.Cost
 	}
-	stats.TasksActive = stats.TasksQueued + stats.TasksRunning
-	recent := tasks
+	stats.SessionsActive = stats.SessionsQueued + stats.SessionsRunning
+	recent := sessions
 	if len(recent) > 8 {
 		recent = recent[:8]
 	}
 	writeJSON(w, http.StatusOK, Overview{
-		Version:     "0.1.0",
-		Stats:       stats,
-		Agents:      agents,
-		RecentTasks: recent,
-		MaxParallel: s.cfg.MaxParallel,
+		Version:        "0.2.0",
+		Stats:          stats,
+		Agents:         agents,
+		RecentSessions: recent,
+		MaxParallel:    s.cfg.MaxParallel,
 	})
 }
 

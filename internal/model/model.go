@@ -23,11 +23,16 @@ const (
 	AgentStatusRunning  = "running"
 	AgentStatusError    = "error"
 
-	TaskStatusQueued    = "queued"
-	TaskStatusRunning   = "running"
-	TaskStatusCompleted = "completed"
-	TaskStatusFailed    = "failed"
-	TaskStatusCancelled = "cancelled"
+	SessionStatusIdle    = "idle"
+	SessionStatusQueued  = "queued"
+	SessionStatusRunning = "running"
+	SessionStatusError   = "error"
+
+	MessageStatusQueued    = "queued"
+	MessageStatusRunning   = "running"
+	MessageStatusCompleted = "completed"
+	MessageStatusFailed    = "failed"
+	MessageStatusCancelled = "cancelled"
 )
 
 // AgentFile is a file written into a sandbox before the agent starts.
@@ -45,7 +50,7 @@ type AgentPlatform struct {
 	Arch string `json:"arch,omitempty"`
 }
 
-// Agent is the persisted configuration and runtime state of one Pi worker.
+// Agent is the persisted configuration and runtime state of one worker.
 type Agent struct {
 	ID               string            `json:"id"`
 	Name             string            `json:"name"`
@@ -53,6 +58,7 @@ type Agent struct {
 	Description      string            `json:"description,omitempty"`
 	SystemPrompt     string            `json:"systemPrompt,omitempty"`
 	Image            string            `json:"image"`
+	Runtime          []string          `json:"runtime,omitempty"`
 	Entrypoint       []string          `json:"entrypoint,omitempty"`
 	Env              map[string]string `json:"env,omitempty"`
 	Files            []AgentFile       `json:"files,omitempty"`
@@ -77,6 +83,7 @@ type AgentView struct {
 	Description      string            `json:"description,omitempty"`
 	SystemPrompt     string            `json:"systemPrompt,omitempty"`
 	Image            string            `json:"image"`
+	Runtime          []string          `json:"runtime,omitempty"`
 	Entrypoint       []string          `json:"entrypoint,omitempty"`
 	Env              map[string]string `json:"env,omitempty"`
 	Files            []AgentFile       `json:"files,omitempty"`
@@ -95,7 +102,7 @@ type AgentView struct {
 
 const RedactedEnvValue = "********"
 
-// IsSensitiveEnvKey is a shared model helper.
+// IsSensitiveEnvKey reports whether an env variable name normally holds a secret.
 func IsSensitiveEnvKey(key string) bool {
 	k := strings.ToUpper(strings.TrimSpace(key))
 	if k == "" {
@@ -109,7 +116,7 @@ func IsSensitiveEnvKey(key string) bool {
 	return strings.HasSuffix(k, "_KEY") || strings.HasSuffix(k, "_AUTH")
 }
 
-// MaskEnv is a shared model helper.
+// MaskEnv returns a copy of env with sensitive values replaced by a placeholder.
 func MaskEnv(in map[string]string) map[string]string {
 	if in == nil {
 		return nil
@@ -125,7 +132,7 @@ func MaskEnv(in map[string]string) map[string]string {
 	return out
 }
 
-// CopyStringMap is a shared model helper.
+// CopyStringMap returns a shallow copy of a string map.
 func CopyStringMap(in map[string]string) map[string]string {
 	if in == nil {
 		return nil
@@ -137,7 +144,7 @@ func CopyStringMap(in map[string]string) map[string]string {
 	return out
 }
 
-// CopyStrings is a shared model helper.
+// CopyStrings returns a copy of a string slice.
 func CopyStrings(in []string) []string {
 	if in == nil {
 		return nil
@@ -145,7 +152,7 @@ func CopyStrings(in []string) []string {
 	return append([]string(nil), in...)
 }
 
-// CopyAgentFiles is a shared model helper.
+// CopyAgentFiles returns a copy of an agent file list.
 func CopyAgentFiles(in []AgentFile) []AgentFile {
 	if in == nil {
 		return nil
@@ -153,8 +160,32 @@ func CopyAgentFiles(in []AgentFile) []AgentFile {
 	return append([]AgentFile(nil), in...)
 }
 
-// CopyPlatform is a shared model helper.
+// CopyPlatform returns a copy of an agent platform constraint.
 func CopyPlatform(in *AgentPlatform) *AgentPlatform {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	return &out
+}
+
+func copyTimePtr(in *time.Time) *time.Time {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	return &out
+}
+
+func copyIntPtr(in *int) *int {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	return &out
+}
+
+func copyInt64Ptr(in *int64) *int64 {
 	if in == nil {
 		return nil
 	}
@@ -170,6 +201,7 @@ func (a Agent) View() AgentView {
 		Description:      a.Description,
 		SystemPrompt:     a.SystemPrompt,
 		Image:            a.Image,
+		Runtime:          CopyStrings(a.Runtime),
 		Entrypoint:       CopyStrings(a.Entrypoint),
 		Env:              MaskEnv(a.Env),
 		Files:            CopyAgentFiles(a.Files),
@@ -183,11 +215,12 @@ func (a Agent) View() AgentView {
 		LastError:        a.LastError,
 		CreatedAt:        a.CreatedAt,
 		UpdatedAt:        a.UpdatedAt,
-		LastActiveAt:     a.LastActiveAt,
+		LastActiveAt:     copyTimePtr(a.LastActiveAt),
 	}
 }
 
 func (a Agent) Clone() Agent {
+	a.Runtime = CopyStrings(a.Runtime)
 	a.Entrypoint = CopyStrings(a.Entrypoint)
 	a.Env = CopyStringMap(a.Env)
 	a.Files = CopyAgentFiles(a.Files)
@@ -196,10 +229,11 @@ func (a Agent) Clone() Agent {
 	a.Metadata = CopyStringMap(a.Metadata)
 	a.Extensions = CopyStringMap(a.Extensions)
 	a.Platform = CopyPlatform(a.Platform)
+	a.LastActiveAt = copyTimePtr(a.LastActiveAt)
 	return a
 }
 
-// Usage is the cumulative provider-reported usage for a task.
+// Usage is provider-reported token usage and cost.
 type Usage struct {
 	Input       int     `json:"input"`
 	Output      int     `json:"output"`
@@ -209,9 +243,10 @@ type Usage struct {
 	Cost        float64 `json:"cost"`
 }
 
-// Event is a persisted, UI-friendly task transcript event.
+// Event is a persisted, UI-friendly session transcript event.
 type Event struct {
 	Seq        int       `json:"seq"`
+	MessageID  string    `json:"messageId,omitempty"`
 	Type       string    `json:"type"`
 	Timestamp  time.Time `json:"timestamp"`
 	Text       string    `json:"text,omitempty"`
@@ -224,69 +259,192 @@ type Event struct {
 	ExitCode   *int      `json:"exitCode,omitempty"`
 }
 
-// Task is a prompt assigned to an agent and executed inside its OpenSandbox.
-type Task struct {
+// SessionMessage is one user message and the run produced for it.
+type SessionMessage struct {
 	ID         string     `json:"id"`
-	Title      string     `json:"title"`
 	Prompt     string     `json:"prompt"`
-	AgentID    string     `json:"agentId"`
-	AgentName  string     `json:"agentName,omitempty"`
-	SteerOf    string     `json:"steerOf,omitempty"`
 	Status     string     `json:"status"`
+	SteerOf    string     `json:"steerOf,omitempty"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	StartedAt  *time.Time `json:"startedAt,omitempty"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 	ExitCode   *int       `json:"exitCode,omitempty"`
 	Error      string     `json:"error,omitempty"`
-	FinalText  string     `json:"finalText,omitempty"`
 	Usage      Usage      `json:"usage"`
-	SandboxID  string     `json:"sandboxId,omitempty"`
-	Events     []Event    `json:"events,omitempty"`
 }
 
-type TaskSummary struct {
-	ID         string     `json:"id"`
-	Title      string     `json:"title"`
-	AgentID    string     `json:"agentId"`
-	AgentName  string     `json:"agentName,omitempty"`
-	SteerOf    string     `json:"steerOf,omitempty"`
-	Status     string     `json:"status"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	StartedAt  *time.Time `json:"startedAt,omitempty"`
-	FinishedAt *time.Time `json:"finishedAt,omitempty"`
-	ExitCode   *int       `json:"exitCode,omitempty"`
-	Error      string     `json:"error,omitempty"`
-	FinalText  string     `json:"finalText,omitempty"`
-	Usage      Usage      `json:"usage"`
-	EventCount int        `json:"eventCount"`
+// Session is a persistent conversation with an agent. It owns messages,
+// cumulative usage and the transcript shown in the cockpit.
+type Session struct {
+	ID           string           `json:"id"`
+	Title        string           `json:"title"`
+	AgentID      string           `json:"agentId"`
+	AgentName    string           `json:"agentName,omitempty"`
+	Status       string           `json:"status"`
+	CreatedAt    time.Time        `json:"createdAt"`
+	UpdatedAt    time.Time        `json:"updatedAt"`
+	LastActiveAt *time.Time       `json:"lastActiveAt,omitempty"`
+	LastError    string           `json:"lastError,omitempty"`
+	SandboxID    string           `json:"sandboxId,omitempty"`
+	Usage        Usage            `json:"usage"`
+	Messages     []SessionMessage `json:"messages"`
+	Events       []Event          `json:"events"`
 }
 
-func (t Task) Summary() TaskSummary {
-	return TaskSummary{
-		ID:         t.ID,
-		Title:      t.Title,
-		AgentID:    t.AgentID,
-		AgentName:  t.AgentName,
-		SteerOf:    t.SteerOf,
-		Status:     t.Status,
-		CreatedAt:  t.CreatedAt,
-		StartedAt:  t.StartedAt,
-		FinishedAt: t.FinishedAt,
-		ExitCode:   t.ExitCode,
-		Error:      t.Error,
-		FinalText:  t.FinalText,
-		Usage:      t.Usage,
-		EventCount: len(t.Events),
+// SessionSummary is the list/SSE representation of a session.
+type SessionSummary struct {
+	ID           string     `json:"id"`
+	Title        string     `json:"title"`
+	AgentID      string     `json:"agentId"`
+	AgentName    string     `json:"agentName,omitempty"`
+	Status       string     `json:"status"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	UpdatedAt    time.Time  `json:"updatedAt"`
+	LastActiveAt *time.Time `json:"lastActiveAt,omitempty"`
+	LastError    string     `json:"lastError,omitempty"`
+	Usage        Usage      `json:"usage"`
+	MessageCount int        `json:"messageCount"`
+	EventCount   int        `json:"eventCount"`
+}
+
+// PendingMessage identifies a queued session message for the scheduler.
+type PendingMessage struct {
+	SessionID string
+	MessageID string
+	AgentID   string
+	AgentName string
+	CreatedAt time.Time
+}
+
+// TitleFromPrompt derives a compact session title from the first message.
+func TitleFromPrompt(prompt string) string {
+	title := strings.TrimSpace(prompt)
+	if idx := strings.IndexAny(title, "\n\r"); idx >= 0 {
+		title = title[:idx]
+	}
+	title = strings.TrimSpace(title)
+	runes := []rune(title)
+	if len(runes) > 80 {
+		return string(runes[:77]) + "..."
+	}
+	return title
+}
+
+func (s *Session) RefreshStatus() {
+	running := false
+	queued := false
+	for i := range s.Messages {
+		switch s.Messages[i].Status {
+		case MessageStatusRunning:
+			running = true
+		case MessageStatusQueued:
+			queued = true
+		}
+	}
+	lastFailed := false
+	if len(s.Messages) > 0 {
+		last := &s.Messages[len(s.Messages)-1]
+		lastFailed = last.Status == MessageStatusFailed
+	}
+	switch {
+	case running:
+		s.Status = SessionStatusRunning
+	case queued:
+		s.Status = SessionStatusQueued
+	case lastFailed:
+		s.Status = SessionStatusError
+		s.LastError = s.Messages[len(s.Messages)-1].Error
+	default:
+		s.Status = SessionStatusIdle
+		s.LastError = ""
 	}
 }
 
-func (t Task) Clone() Task {
-	t.Events = append([]Event(nil), t.Events...)
-	return t
+// AddMessage appends a queued user message and its transcript event.
+func (s *Session) AddMessage(id, prompt, steerOf string) SessionMessage {
+	now := time.Now().UTC()
+	msg := SessionMessage{
+		ID:        id,
+		Prompt:    prompt,
+		Status:    MessageStatusQueued,
+		SteerOf:   steerOf,
+		CreatedAt: now,
+	}
+	s.Messages = append(s.Messages, msg)
+	if strings.TrimSpace(s.Title) == "" {
+		s.Title = TitleFromPrompt(prompt)
+	}
+	s.AppendEvent(Event{MessageID: id, Type: "user", Text: prompt, Timestamp: now})
+	s.UpdatedAt = now
+	s.LastActiveAt = &now
+	s.RefreshStatus()
+	return msg
+}
+
+// AppendEvent appends a transcript event and assigns its sequence number.
+func (s *Session) AppendEvent(ev Event) Event {
+	now := time.Now().UTC()
+	ev.Seq = len(s.Events) + 1
+	if ev.Timestamp.IsZero() {
+		ev.Timestamp = now
+	}
+	s.Events = append(s.Events, ev)
+	s.UpdatedAt = now
+	s.LastActiveAt = &now
+	return ev
+}
+
+// FindMessage returns the index of a message by ID, or -1.
+func (s *Session) FindMessage(id string) int {
+	for i := range s.Messages {
+		if s.Messages[i].ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+func (s Session) Summary() SessionSummary {
+	return SessionSummary{
+		ID:           s.ID,
+		Title:        s.Title,
+		AgentID:      s.AgentID,
+		AgentName:    s.AgentName,
+		Status:       s.Status,
+		CreatedAt:    s.CreatedAt,
+		UpdatedAt:    s.UpdatedAt,
+		LastActiveAt: copyTimePtr(s.LastActiveAt),
+		LastError:    s.LastError,
+		Usage:        s.Usage,
+		MessageCount: len(s.Messages),
+		EventCount:   len(s.Events),
+	}
+}
+
+func (s Session) Clone() Session {
+	s.LastActiveAt = copyTimePtr(s.LastActiveAt)
+	messages := make([]SessionMessage, len(s.Messages))
+	for i := range s.Messages {
+		msg := s.Messages[i]
+		msg.StartedAt = copyTimePtr(msg.StartedAt)
+		msg.FinishedAt = copyTimePtr(msg.FinishedAt)
+		msg.ExitCode = copyIntPtr(msg.ExitCode)
+		messages[i] = msg
+	}
+	s.Messages = messages
+	events := make([]Event, len(s.Events))
+	for i := range s.Events {
+		ev := s.Events[i]
+		ev.DurationMs = copyInt64Ptr(ev.DurationMs)
+		ev.ExitCode = copyIntPtr(ev.ExitCode)
+		events[i] = ev
+	}
+	s.Events = events
+	return s
 }
 
 type State struct {
-	Version int      `json:"version"`
-	Agents  []*Agent `json:"agents"`
-	Tasks   []*Task  `json:"tasks"`
+	Version  int        `json:"version"`
+	Agents   []*Agent   `json:"agents"`
+	Sessions []*Session `json:"sessions"`
 }

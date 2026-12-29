@@ -146,15 +146,26 @@ func (a *testAPI) createAgent(body map[string]any) model.AgentView {
 	return view
 }
 
-func (a *testAPI) createTask(agentID, prompt string) model.Task {
+func (a *testAPI) createSession(agentID string, body map[string]any) model.Session {
 	a.t.Helper()
-	var task model.Task
-	body := map[string]any{"prompt": prompt}
-	if agentID != "" {
-		body["agentId"] = agentID
+	if body == nil {
+		body = map[string]any{}
 	}
-	a.requestJSON(http.MethodPost, "/api/v1/tasks", body, nil, http.StatusCreated, &task)
-	return task
+	body["agentId"] = agentID
+	var session model.Session
+	a.requestJSON(http.MethodPost, "/api/v1/sessions", body, nil, http.StatusCreated, &session)
+	return session
+}
+
+func (a *testAPI) sendMessage(sessionID, message, mode string) model.Session {
+	a.t.Helper()
+	var session model.Session
+	body := map[string]any{"message": message}
+	if mode != "" {
+		body["mode"] = mode
+	}
+	a.requestJSON(http.MethodPost, "/api/v1/sessions/"+sessionID+"/messages", body, nil, http.StatusCreated, &session)
+	return session
 }
 
 func TestHealthEndpoint(t *testing.T) {
@@ -167,7 +178,7 @@ func TestHealthEndpoint(t *testing.T) {
 	if err := json.Unmarshal(raw, &health); err != nil {
 		t.Fatalf("decode health: %v", err)
 	}
-	if health["status"] != "ok" || health["service"] != "a3s-orchestrator" || health["version"] != "0.1.0" {
+	if health["status"] != "ok" || health["service"] != "a3s-orchestrator" || health["version"] != "0.2.0" {
 		t.Fatalf("unexpected health payload: %#v", health)
 	}
 	if _, ok := health["time"].(string); !ok {
@@ -196,7 +207,7 @@ func TestWebUIAndFallbackRoutes(t *testing.T) {
 		{"/app.js", "application/javascript", "a3s cockpit"},
 		{"/styles.css", "text/css", ".modal-backdrop"},
 		{"/icon.svg", "image/svg+xml", "<svg"},
-		{"/tasks/tsk_deep_link", "text/html", "<title>a3s"},
+		{"/sessions/ses_deep_link", "text/html", "<title>a3s"},
 		{"/swarm", "text/html", "/app.js"},
 	}
 	for _, tc := range cases {
@@ -259,7 +270,7 @@ func TestAuthenticationDisabled(t *testing.T) {
 	api := newTestAPI(t, func(cfg *config.Config) { cfg.APIKey = "" })
 	var overview Overview
 	api.requestJSON(http.MethodGet, "/api/v1/overview", nil, map[string]string{}, http.StatusOK, &overview)
-	if overview.Version != "0.1.0" {
+	if overview.Version != "0.2.0" {
 		t.Fatalf("version = %q", overview.Version)
 	}
 }
@@ -288,20 +299,45 @@ func TestOverviewStatsAndRecentLimit(t *testing.T) {
 	}
 
 	base := time.Now().UTC().Add(-time.Hour)
-	statuses := []string{
-		model.TaskStatusQueued, model.TaskStatusRunning, model.TaskStatusCompleted, model.TaskStatusFailed,
-		model.TaskStatusCompleted, model.TaskStatusCompleted, model.TaskStatusCompleted, model.TaskStatusCompleted,
-		model.TaskStatusCompleted, model.TaskStatusCompleted,
+	now := time.Now().UTC()
+	messageFor := func(id, status string) model.SessionMessage {
+		msg := model.SessionMessage{ID: id, Prompt: "prompt", Status: status, CreatedAt: base}
+		if status != model.MessageStatusQueued {
+			msg.StartedAt = &base
+		}
+		if status == model.MessageStatusFailed {
+			msg.Error = "provider returned 500"
+		}
+		if status == model.MessageStatusCompleted || status == model.MessageStatusFailed || status == model.MessageStatusCancelled {
+			msg.FinishedAt = &base
+		}
+		return msg
 	}
-	for i, status := range statuses {
-		task := &model.Task{
-			ID:        model.NewID("tsk"),
-			Title:     "Over view task",
-			Prompt:    "prompt",
+	type sessionSeed struct {
+		status string
+		msg    string
+	}
+	seeds := []sessionSeed{
+		{model.SessionStatusQueued, model.MessageStatusQueued},
+		{model.SessionStatusRunning, model.MessageStatusRunning},
+		{model.SessionStatusIdle, model.MessageStatusCompleted},
+		{model.SessionStatusError, model.MessageStatusFailed},
+		{model.SessionStatusIdle, model.MessageStatusCompleted},
+		{model.SessionStatusIdle, model.MessageStatusCompleted},
+		{model.SessionStatusIdle, model.MessageStatusCompleted},
+		{model.SessionStatusIdle, model.MessageStatusCompleted},
+		{model.SessionStatusIdle, model.MessageStatusCompleted},
+		{model.SessionStatusIdle, model.MessageStatusCompleted},
+	}
+	for i, seed := range seeds {
+		session := &model.Session{
+			ID:        model.NewID("ses"),
+			Title:     "Over view session",
 			AgentID:   adam.ID,
 			AgentName: adam.Name,
-			Status:    status,
 			CreatedAt: base.Add(time.Duration(i) * time.Minute),
+			UpdatedAt: base.Add(time.Duration(i) * time.Minute),
+			Messages:  []model.SessionMessage{messageFor(model.NewID("msg"), seed.msg)},
 			Usage: model.Usage{
 				Input:       10 + i,
 				Output:      5 + i,
@@ -311,14 +347,17 @@ func TestOverviewStatsAndRecentLimit(t *testing.T) {
 				Cost:        0.01 * float64(i+1),
 			},
 		}
-		if _, err := api.store.AddTask(task); err != nil {
-			t.Fatalf("add task %d: %v", i, err)
+		if seed.status == model.SessionStatusError {
+			session.Messages[0].FinishedAt = &now
+		}
+		if _, err := api.store.AddSession(session); err != nil {
+			t.Fatalf("add session %d: %v", i, err)
 		}
 	}
 
 	var got Overview
 	api.requestJSON(http.MethodGet, "/api/v1/overview", nil, nil, http.StatusOK, &got)
-	if got.Version != "0.1.0" {
+	if got.Version != "0.2.0" {
 		t.Errorf("version = %q", got.Version)
 	}
 	if got.MaxParallel != 7 {
@@ -327,15 +366,15 @@ func TestOverviewStatsAndRecentLimit(t *testing.T) {
 	if got.Stats.AgentsTotal != 2 || got.Stats.AgentsRunning != 1 || got.Stats.AgentsError != 1 {
 		t.Errorf("agent stats = %+v", got.Stats)
 	}
-	if got.Stats.TasksTotal != len(statuses) || got.Stats.TasksQueued != 1 || got.Stats.TasksRunning != 1 {
-		t.Errorf("task queue stats = %+v", got.Stats)
+	if got.Stats.SessionsTotal != len(seeds) || got.Stats.SessionsQueued != 1 || got.Stats.SessionsRunning != 1 {
+		t.Errorf("session queue stats = %+v", got.Stats)
 	}
-	if got.Stats.TasksCompleted != 7 || got.Stats.TasksFailed != 1 || got.Stats.TasksActive != 2 {
-		t.Errorf("task completion stats = %+v", got.Stats)
+	if got.Stats.SessionsIdle != 7 || got.Stats.SessionsError != 1 || got.Stats.SessionsActive != 2 {
+		t.Errorf("session completion stats = %+v", got.Stats)
 	}
 	wantTokens := 0
 	wantCost := 0.0
-	for i := range statuses {
+	for i := range seeds {
 		wantTokens += 17 + 2*i
 		wantCost += 0.01 * float64(i+1)
 	}
@@ -345,8 +384,8 @@ func TestOverviewStatsAndRecentLimit(t *testing.T) {
 	if diff := got.Stats.TotalCost - wantCost; diff < -1e-9 || diff > 1e-9 {
 		t.Errorf("totalCost = %v, want %v", got.Stats.TotalCost, wantCost)
 	}
-	if len(got.RecentTasks) != 8 {
-		t.Errorf("recentTasks len = %d, want 8", len(got.RecentTasks))
+	if len(got.RecentSessions) != 8 {
+		t.Errorf("recentSessions len = %d, want 8", len(got.RecentSessions))
 	}
 	if len(got.Agents) != 2 {
 		t.Errorf("agents len = %d, want 2", len(got.Agents))

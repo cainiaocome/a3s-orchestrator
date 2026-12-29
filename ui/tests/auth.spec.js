@@ -23,13 +23,13 @@ test.describe('Authentication and session', () => {
     const app = await mockApp(page);
     await app.login();
     await expect(page.locator('.topbar h1')).toHaveText('Command center');
-    await expect(page.getByText('A swarm for your next idea.')).toBeVisible();
+    await expect(page.getByText('One swarm, many sessions.')).toBeVisible();
     await expect(page.getByText('Adam', { exact: true }).first()).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem('a3s-api-key'))).toBe('test-key');
 
     const overview = app.lastRequest('GET', '/api/v1/overview');
     expect(overview.headers['x-api-key']).toBe('test-key');
-    expect(app.lastRequest('GET', '/api/v1/tasks').headers['x-api-key']).toBe('test-key');
+    expect(app.lastRequest('GET', '/api/v1/sessions').headers['x-api-key']).toBe('test-key');
     expect(errors).toEqual([]);
   });
 

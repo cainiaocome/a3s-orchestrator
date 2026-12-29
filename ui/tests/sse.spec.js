@@ -1,16 +1,16 @@
 const { test, expect, mockApp, collectPageErrors, makeDefaultAgents } = require('./helpers');
 
 test.describe('Live SSE updates', () => {
-  test('appends streamed assistant text to a running task', async ({ page }) => {
+  test('appends streamed assistant text to a running session', async ({ page }) => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page, {
       sseDelayMs: 400,
       sse: [
-        { type: 'task.delta', data: { taskId: 'tsk_run', kind: 'text', text: 'Live stream arrived.' } },
+        { type: 'session.delta', data: { sessionId: 'ses_run', messageId: 'msg_run', kind: 'text', text: 'Live stream arrived.' } },
       ],
     });
-    await app.gotoAuthed('/tasks/tsk_run');
-    await expect(page.getByRole('heading', { name: 'Running task' })).toBeVisible();
+    await app.gotoAuthed('/sessions/ses_run');
+    await expect(page.getByRole('heading', { name: 'Running session' })).toBeVisible();
     await expect(page.locator('#transcript .live-cursor')).toBeVisible({ timeout: 10_000 });
     await expect(page.locator('#transcript')).toContainText('Live stream arrived.');
     expect(errors).toEqual([]);
@@ -34,23 +34,44 @@ test.describe('Live SSE updates', () => {
     expect(errors).toEqual([]);
   });
 
-  test('receives live task events on the task detail timeline', async ({ page }) => {
+  test('receives live session events on the session detail timeline', async ({ page }) => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page, {
       sseDelayMs: 400,
       sse: [
         {
-          type: 'task.event',
+          type: 'session.event',
           data: {
-            taskId: 'tsk_run',
-            event: { seq: 99, type: 'assistant', text: 'Streamed assistant event', timestamp: new Date().toISOString() },
+            sessionId: 'ses_run',
+            event: { seq: 99, messageId: 'msg_run', type: 'assistant', text: 'Streamed assistant event', timestamp: new Date().toISOString() },
           },
         },
       ],
     });
-    await app.gotoAuthed('/tasks/tsk_run');
-    await expect(page.getByRole('heading', { name: 'Running task' })).toBeVisible();
+    await app.gotoAuthed('/sessions/ses_run');
+    await expect(page.getByRole('heading', { name: 'Running session' })).toBeVisible();
     await expect(page.locator('#transcript')).toContainText('Streamed assistant event', { timeout: 10_000 });
+    expect(errors).toEqual([]);
+  });
+
+  test('updates a session status from a session.updated event', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    const app = await mockApp(page, {
+      sseDelayMs: 300,
+      sse: [
+        {
+          type: 'session.updated',
+          data: {
+            id: 'ses_run', title: 'Running session', agentId: 'agt_adam', agentName: 'Adam',
+            status: 'idle', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+            usage: { totalTokens: 160, cost: 0.0123 }, messageCount: 1, eventCount: 4,
+          },
+        },
+      ],
+    });
+    await app.gotoAuthed('/sessions/ses_run');
+    await expect(page.locator('.session-detail-head .status-pill')).toContainText('idle', { timeout: 10_000 });
+    await expect(page.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 });

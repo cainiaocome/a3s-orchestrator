@@ -18,6 +18,7 @@ func TestAgentCRUDAndMasking(t *testing.T) {
 		"description":  "  Builder  ",
 		"systemPrompt": "  Be careful.  ",
 		"image":        "  ghcr.io/example/adam:latest  ",
+		"runtime":      []string{"node", "/opt/a3s/agent/agent.ts"},
 		"entrypoint":   []string{"tail", "-f", "/dev/null"},
 		"env": map[string]string{
 			"EDITOR":              "nano",
@@ -45,6 +46,9 @@ func TestAgentCRUDAndMasking(t *testing.T) {
 	}
 	if created.Image != "ghcr.io/example/adam:latest" {
 		t.Errorf("image = %q", created.Image)
+	}
+	if len(created.Runtime) != 2 || created.Runtime[0] != "node" || created.Runtime[1] != "/opt/a3s/agent/agent.ts" {
+		t.Errorf("runtime = %#v", created.Runtime)
 	}
 	if created.Status != model.AgentStatusStopped {
 		t.Errorf("status = %q", created.Status)
@@ -104,6 +108,7 @@ func TestAgentCRUDAndMasking(t *testing.T) {
 		"description":    "Updated",
 		"systemPrompt":   "New prompt",
 		"image":          "ghcr.io/example/adam:v2",
+		"runtime":        []string{"/usr/local/bin/a3s-runtime"},
 		"entrypoint":     []string{"/bin/sh"},
 		"env":            map[string]string{"CORALBRICKS_API_KEY": model.RedactedEnvValue, "EDITOR": "vim", "NEW": "1"},
 		"files":          []map[string]any{{"path": "/tmp/new.txt", "content": "new", "mode": "0o755"}},
@@ -118,6 +123,9 @@ func TestAgentCRUDAndMasking(t *testing.T) {
 	}
 	if updated.Image != "ghcr.io/example/adam:v2" || len(updated.Entrypoint) != 1 || updated.Entrypoint[0] != "/bin/sh" {
 		t.Errorf("patch sandbox fields = %+v", updated)
+	}
+	if len(updated.Runtime) != 1 || updated.Runtime[0] != "/usr/local/bin/a3s-runtime" {
+		t.Errorf("patch runtime = %#v", updated.Runtime)
 	}
 	if updated.Env["CORALBRICKS_API_KEY"] != model.RedactedEnvValue || updated.Env["EDITOR"] != "vim" || updated.Env["NEW"] != "1" {
 		t.Errorf("patch env view = %#v", updated.Env)
@@ -141,6 +149,9 @@ func TestAgentCRUDAndMasking(t *testing.T) {
 	if partial.SystemPrompt != "Only prompt" || partial.Env["EDITOR"] != "vim" || partial.Description != "Updated" {
 		t.Errorf("partial patch changed unrelated fields: %+v", partial)
 	}
+	if len(partial.Runtime) != 1 || partial.Runtime[0] != "/usr/local/bin/a3s-runtime" {
+		t.Errorf("partial patch lost runtime: %#v", partial.Runtime)
+	}
 
 	var viaPut model.AgentView
 	api.requestJSON(http.MethodPut, "/api/v1/agents/"+created.ID+"/config", map[string]any{"description": "via put"}, nil, http.StatusOK, &viaPut)
@@ -156,11 +167,19 @@ func TestAgentCRUDAndMasking(t *testing.T) {
 	api.expectError(http.MethodPatch, "/api/v1/agents/missing", map[string]any{"description": "x"}, nil, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
 	api.expectError(http.MethodPatch, "/api/v1/agents/"+created.ID, "{", nil, http.StatusBadRequest, "INVALID_JSON", "Invalid request body")
 
-	// Delete.
+	// Delete cascades to sessions owned by the agent.
+	api.createSession(created.ID, map[string]any{"message": "hello"})
 	var deleted map[string]any
 	api.requestJSON(http.MethodDelete, "/api/v1/agents/"+created.ID, nil, nil, http.StatusOK, &deleted)
 	if deleted["ok"] != true {
 		t.Errorf("delete response = %#v", deleted)
+	}
+	var sessions struct {
+		Items []model.SessionSummary `json:"items"`
+	}
+	api.requestJSON(http.MethodGet, "/api/v1/sessions?agentId="+created.ID, nil, nil, http.StatusOK, &sessions)
+	if len(sessions.Items) != 0 {
+		t.Errorf("sessions not deleted with agent: %#v", sessions.Items)
 	}
 	api.expectError(http.MethodGet, "/api/v1/agents/"+created.ID, nil, nil, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
 	api.expectError(http.MethodDelete, "/api/v1/agents/"+created.ID, nil, nil, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
@@ -195,7 +214,6 @@ func TestAgentCreateValidation(t *testing.T) {
 		})
 	}
 
-	// Valid edge cases: omitted mode, relative path, platform with whitespace only.
 	body := valid()
 	body["files"] = []map[string]any{{"path": "scripts/run.sh", "content": "echo hi"}}
 	body["platform"] = map[string]string{"os": "  ", "arch": ""}
@@ -247,7 +265,6 @@ func TestAgentShellAndExecValidation(t *testing.T) {
 	api.expectError(http.MethodPost, execPath, map[string]any{"command": "echo hi", "timeoutSeconds": 301}, nil, http.StatusBadRequest, "VALIDATION_ERROR", "timeoutSeconds must be between 1 and 300")
 	api.expectError(http.MethodPost, execPath, map[string]any{"argv": []string{}}, nil, http.StatusBadRequest, "VALIDATION_ERROR", "command or argv is required")
 
-	// Start/stop error and no-sandbox stop paths do not require a live OpenSandbox.
 	api.expectError(http.MethodPost, "/api/v1/agents/missing/start", nil, nil, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
 	api.expectError(http.MethodPost, "/api/v1/agents/missing/stop", nil, nil, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
 	var stopped model.AgentView

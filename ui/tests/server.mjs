@@ -25,7 +25,7 @@ const server = http.createServer(async (req, res) => {
   let rel = url.pathname;
   if (rel.startsWith('/')) rel = rel.slice(1);
   else rel = '';
-  // SPA fallback: extension-less routes such as /swarm or /tasks/<id> serve index.html.
+  // SPA fallback: extension-less routes such as /swarm or /sessions/<id> serve index.html.
   if (!rel || !path.extname(rel)) rel = 'index.html';
   const file = path.resolve(root, rel);
   if (!file.startsWith(root + path.sep)) {

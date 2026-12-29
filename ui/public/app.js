@@ -5,7 +5,7 @@
   const ICONS = {
     dashboard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
     swarm: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M12 7.5v4m0 0-5 4.5m5-4.5 5 4.5"/></svg>',
-    tasks: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m4 6 1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>',
+    sessions: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H7l-4 3V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8Z"/><path d="M8 10h8M8 14h5"/></svg>',
     settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.09A1.7 1.7 0 0 0 10 3.05V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg>',
     plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
     play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5-11-6.5Z"/></svg>',
@@ -15,8 +15,6 @@
     terminal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6-6-6M12 19h8"/></svg>',
     chevronLeft: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
     arrowRight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>',
-    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
-    zap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg>',
     server: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>',
     key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8m-3 3 3 3m-7 1 2 2"/></svg>',
     moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8Z"/></svg>',
@@ -26,9 +24,9 @@
     x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
     alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3Z"/><path d="M12 9v5M12 17h.01"/></svg>',
     message: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg>',
+    send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>',
     brain: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 4A3.5 3.5 0 0 0 6 7.5 3.5 3.5 0 0 0 4.5 14 3.5 3.5 0 0 0 8 18.5 3 3 0 0 0 12 20V4a2 2 0 0 0-2.5 0ZM14.5 4A3.5 3.5 0 0 1 18 7.5a3.5 3.5 0 0 1 1.5 6.5 3.5 3.5 0 0 1-3.5 4.5 3 3 0 0 1-4 1.5V4a2 2 0 0 1 2.5 0Z"/></svg>',
     tool: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-2.4 2.6-2.6Z"/></svg>',
-    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
     refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.7-3L3 11M4 13a8 8 0 0 0 14.7 3L21 13"/><path d="M3 5v6h6M21 19v-6h-6"/></svg>',
   };
 
@@ -38,14 +36,14 @@
     authError: '',
     route: parseRoute(),
     agents: [],
-    tasks: [],
+    sessions: [],
     maxParallel: 4,
-    version: '0.1.0',
-    activeTaskId: null,
-    activeTask: null,
-    taskLoading: false,
-    taskError: '',
-    taskFilter: 'all',
+    version: '0.2.0',
+    activeSessionId: null,
+    activeSession: null,
+    sessionLoading: false,
+    sessionError: '',
+    sessionFilter: 'all',
     live: {},
     busy: new Set(),
     modal: null,
@@ -66,8 +64,8 @@
   function parseRoute() {
     const path = (location.pathname || '/').replace(/\/+$/, '') || '/';
     if (path === '/swarm') return { name: 'swarm' };
-    if (path === '/tasks') return { name: 'tasks' };
-    if (path.startsWith('/tasks/')) return { name: 'task', id: decodeURIComponent(path.slice('/tasks/'.length)) };
+    if (path === '/sessions') return { name: 'sessions' };
+    if (path.startsWith('/sessions/')) return { name: 'session', id: decodeURIComponent(path.slice('/sessions/'.length)) };
     if (path === '/settings') return { name: 'settings' };
     return { name: 'dashboard' };
   }
@@ -213,6 +211,7 @@
       case 'starting': return { dot: 'pending', label: 'starting', pulse: true };
       case 'error': return { dot: 'danger', label: 'error', pulse: false };
       case 'queued': return { dot: 'pending', label: 'queued', pulse: true };
+      case 'idle': return { dot: '', label: 'idle', pulse: false };
       case 'completed': return { dot: 'success', label: 'completed', pulse: false };
       case 'failed': return { dot: 'danger', label: 'failed', pulse: false };
       case 'cancelled': return { dot: '', label: 'cancelled', pulse: false };
@@ -225,7 +224,7 @@
     return `<span class="agent-status"><span class="dot ${m.dot} ${m.pulse ? 'is-pulsing' : ''}"></span>${esc(m.label)}</span>`;
   }
 
-  function taskStatusPill(status) {
+  function sessionStatusPill(status) {
     const m = statusMeta(status);
     return `<span class="status-pill ${esc(status || '')}"><span class="dot ${m.dot} ${m.pulse ? 'is-pulsing' : ''}"></span>${esc(m.label)}</span>`;
   }
@@ -234,8 +233,25 @@
     return state.agents.find(a => a.id === id) || null;
   }
 
-  function taskById(id) {
-    return state.tasks.find(t => t.id === id) || null;
+  function sessionById(id) {
+    return state.sessions.find(s => s.id === id) || null;
+  }
+
+  function sessionSummary(session) {
+    return {
+      id: session.id,
+      title: session.title || '',
+      agentId: session.agentId,
+      agentName: session.agentName || '',
+      status: session.status,
+      createdAt: session.createdAt,
+      updatedAt: session.updatedAt,
+      lastActiveAt: session.lastActiveAt,
+      lastError: session.lastError || '',
+      usage: session.usage || {},
+      messageCount: session.messageCount !== undefined ? session.messageCount : (session.messages || []).length,
+      eventCount: session.eventCount !== undefined ? session.eventCount : (session.events || []).length,
+    };
   }
 
   function computeStats() {
@@ -243,12 +259,12 @@
       agentsTotal: state.agents.length,
       agentsRunning: 0,
       agentsError: 0,
-      tasksTotal: state.tasks.length,
-      tasksQueued: 0,
-      tasksRunning: 0,
-      tasksCompleted: 0,
-      tasksFailed: 0,
-      tasksActive: 0,
+      sessionsTotal: state.sessions.length,
+      sessionsQueued: 0,
+      sessionsRunning: 0,
+      sessionsIdle: 0,
+      sessionsError: 0,
+      sessionsActive: 0,
       totalTokens: 0,
       totalCost: 0,
     };
@@ -256,15 +272,15 @@
       if (a.status === 'running') stats.agentsRunning++;
       if (a.status === 'error') stats.agentsError++;
     }
-    for (const t of state.tasks) {
-      if (t.status === 'queued') stats.tasksQueued++;
-      if (t.status === 'running') stats.tasksRunning++;
-      if (t.status === 'completed') stats.tasksCompleted++;
-      if (t.status === 'failed') stats.tasksFailed++;
-      stats.totalTokens += Number(t.usage?.totalTokens || 0);
-      stats.totalCost += Number(t.usage?.cost || 0);
+    for (const s of state.sessions) {
+      if (s.status === 'queued') stats.sessionsQueued++;
+      if (s.status === 'running') stats.sessionsRunning++;
+      if (s.status === 'idle') stats.sessionsIdle++;
+      if (s.status === 'error') stats.sessionsError++;
+      stats.totalTokens += Number(s.usage?.totalTokens || 0);
+      stats.totalCost += Number(s.usage?.cost || 0);
     }
-    stats.tasksActive = stats.tasksQueued + stats.tasksRunning;
+    stats.sessionsActive = stats.sessionsQueued + stats.sessionsRunning;
     return stats;
   }
 
@@ -322,42 +338,42 @@
   function renderModal() {
     if (!state.modal) { modalRoot.innerHTML = ''; return; }
     const m = state.modal;
-    if (m.type === 'task') {
+    if (m.type === 'session') {
       const draft = m.draft || {};
-      const taskAgentId = draft.agentId !== undefined ? draft.agentId : m.agentId;
+      const sessionAgentId = draft.agentId !== undefined ? draft.agentId : m.agentId;
       modalRoot.innerHTML = `
         <div class="modal-backdrop" data-action="modal-backdrop">
           <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
             <div class="modal-head">
               <div>
-                <h2 id="modal-title">Launch a task</h2>
-                <p>Dispatch a prompt to a Pi agent inside its OpenSandbox.</p>
+                <h2 id="modal-title">Start a session</h2>
+                <p>Open a persistent conversation with an agent in its OpenSandbox.</p>
               </div>
               <button class="btn btn-ghost btn-icon btn-sm close" data-action="close-modal" aria-label="Close">${ICONS.x}</button>
             </div>
-            <form id="task-form">
+            <form id="session-form">
               <div class="modal-body">
                 <div class="form-grid">
                   <div class="form-field full">
-                    <label for="task-agent">Agent</label>
-                    <select class="select" id="task-agent" name="agentId" required>
-                      ${state.agents.map(a => `<option value="${escAttr(a.id)}" ${a.id === taskAgentId ? 'selected' : ''}>${esc(a.name)} — ${esc(a.role)} (${esc(a.status)})</option>`).join('')}
+                    <label for="session-agent">Agent</label>
+                    <select class="select" id="session-agent" name="agentId" required>
+                      ${state.agents.map(a => `<option value="${escAttr(a.id)}" ${a.id === sessionAgentId ? 'selected' : ''}>${esc(a.name)} — ${esc(a.role)} (${esc(a.status)})</option>`).join('')}
                     </select>
                   </div>
                   <div class="form-field full">
-                    <label for="task-title">Title <span class="hint">optional</span></label>
-                    <input class="input" id="task-title" name="title" value="${escAttr(draft.title || '')}" placeholder="e.g. Build a CLI to summarize CSV files" autocomplete="off" />
+                    <label for="session-title">Title <span class="hint">optional</span></label>
+                    <input class="input" id="session-title" name="title" value="${escAttr(draft.title || '')}" placeholder="e.g. Build a CLI to summarize CSV files" autocomplete="off" />
                   </div>
                   <div class="form-field full">
-                    <label for="task-prompt">Prompt</label>
-                    <textarea class="textarea" id="task-prompt" name="prompt" rows="6" placeholder="Describe what the agent should build, investigate or fix…" required>${esc(draft.prompt || '')}</textarea>
+                    <label for="session-message">Opening message <span class="hint">optional</span></label>
+                    <textarea class="textarea" id="session-message" name="message" rows="6" placeholder="Write a message to start the conversation, or leave empty to open an idle session…">${esc(draft.message || '')}</textarea>
                   </div>
                 </div>
                 ${m.error ? `<div class="form-error">${esc(m.error)}</div>` : ''}
               </div>
               <div class="modal-foot">
                 <button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>
-                <button type="submit" class="btn btn-primary" ${m.busy ? 'disabled' : ''}>${m.busy ? '<span class="spinner"></span>Launching…' : `${ICONS.play} Start task`}</button>
+                <button type="submit" class="btn btn-primary" ${m.busy ? 'disabled' : ''}>${m.busy ? '<span class="spinner"></span>Starting…' : `${ICONS.message} Start session`}</button>
               </div>
             </form>
           </div>
@@ -378,7 +394,7 @@
             <div class="modal-head">
               <div>
                 <h2 id="modal-title">${editing ? 'Configure agent' : 'Add an agent'}</h2>
-                <p>${editing ? 'System prompt changes apply to new tasks; sandbox env/files changes recreate the sandbox.' : 'Create a Pi worker with its own OpenSandbox image, environment, config files and role.'}</p>
+                <p>${editing ? 'System prompt changes apply to new turns; sandbox env/files changes recreate the sandbox.' : 'Create an agent with its own OpenSandbox image, runtime environment, config files and role.'}</p>
               </div>
               <button class="btn btn-ghost btn-icon btn-sm close" data-action="close-modal" aria-label="Close">${ICONS.x}</button>
             </div>
@@ -398,7 +414,7 @@
                     <input class="input" id="agent-desc" name="description" value="${escAttr(dv('description', a.description || ''))}" placeholder="What this agent is best at" autocomplete="off" />
                   </div>
                   <div class="form-field full">
-                    <div class="hint">Pi provider, model, thinking and provider credentials are configured through the environment variables and files below (for example <span class="mono">/root/.pi/agent/settings.json</span> and <span class="mono">CORALBRICKS_API_KEY</span>).</div>
+                    <div class="hint">The agent image owns its runtime code (custom code or Pi via RPC/SDK) and exposes <span class="mono">/opt/a3s/agent/run</span> by default. Provider, model, thinking and credentials are configured through the environment variables and files below (for example <span class="mono">/root/.pi/agent/settings.json</span> and <span class="mono">CORALBRICKS_API_KEY</span>).</div>
                   </div>
                   <div class="form-field">
                     <label for="agent-cpu">CPU limit</label>
@@ -473,7 +489,7 @@
     const stats = computeStats();
     const route = state.route;
     const navItem = (target, label, icon, count) => {
-      const active = route.name === target || (target === 'tasks' && route.name === 'task');
+      const active = route.name === target || (target === 'sessions' && route.name === 'session');
       return `<a class="nav-item ${active ? 'active' : ''}" data-link href="${target === 'dashboard' ? '/' : '/' + target}">
         <span class="nav-icon">${icons(icon)}</span><span>${label}</span>
         ${count !== undefined && count !== null ? `<span class="nav-count">${esc(count)}</span>` : ''}
@@ -493,7 +509,7 @@
           <div class="nav-group-label">Workspace</div>
           ${navItem('dashboard', 'Dashboard', 'dashboard')}
           ${navItem('swarm', 'Swarm', 'swarm', state.agents.length)}
-          ${navItem('tasks', 'Tasks', 'tasks', stats.tasksActive || state.tasks.length)}
+          ${navItem('sessions', 'Sessions', 'sessions', stats.sessionsActive || state.sessions.length)}
           ${navItem('settings', 'Settings', 'settings')}
           <div class="nav-group-label">Your swarm</div>
           <div class="swarm-list">
@@ -523,12 +539,12 @@
 
   function topbarHTML() {
     let title = 'Command center';
-    let subtitle = 'Orchestrate Pi agents running in isolated OpenSandbox environments.';
+    let subtitle = 'Run sessions with your agent swarm in isolated OpenSandbox environments.';
     if (state.route.name === 'swarm') { title = 'Swarm'; subtitle = 'Configure, start and stop your agent workers.'; }
-    if (state.route.name === 'tasks') { title = 'Tasks'; subtitle = 'Every prompt dispatched to the swarm.'; }
-    if (state.route.name === 'task') { title = 'Task'; subtitle = 'Live transcript, tool calls and token usage.'; }
+    if (state.route.name === 'sessions') { title = 'Sessions'; subtitle = 'Persistent conversations with your agents.'; }
+    if (state.route.name === 'session') { title = 'Session'; subtitle = 'Conversation transcript, live output and token usage.'; }
     if (state.route.name === 'settings') { title = 'Settings'; subtitle = 'Connection, runtime and API reference.'; }
-    const newTaskDisabled = state.agents.length === 0 ? 'disabled' : '';
+    const newSessionDisabled = state.agents.length === 0 ? 'disabled' : '';
     return `
       <header class="topbar">
         <div class="topbar-title">
@@ -537,7 +553,7 @@
         </div>
         <div class="topbar-actions">
           <button class="btn btn-outline btn-sm btn-icon" data-action="refresh" title="Refresh" aria-label="Refresh">${ICONS.refresh}</button>
-          <button class="btn btn-primary" data-action="new-task" ${newTaskDisabled}>${ICONS.plus} New task</button>
+          <button class="btn btn-primary" data-action="new-session" ${newSessionDisabled}>${ICONS.plus} New session</button>
         </div>
       </header>`;
   }
@@ -561,13 +577,14 @@
         ${detailed ? `
           <div class="kv-list" style="gap:6px">
             <div class="kv-row"><span class="k">Sandbox</span><span class="v mono">${esc(agent.sandboxId || 'not started')}</span></div>
+            <div class="kv-row"><span class="k">Runtime</span><span class="v mono">${esc((agent.runtime && agent.runtime.length) ? agent.runtime.join(' ') : '/opt/a3s/agent/run')}</span></div>
             <div class="kv-row"><span class="k">Limits</span><span class="v mono">${esc(limits.cpu || 'default')} CPU · ${esc(limits.memory || 'default')} RAM</span></div>
             ${(Object.keys(agent.env || {}).length || (agent.files || []).length) ? `<div class="kv-row"><span class="k">Sandbox config</span><span class="v mono">${Object.keys(agent.env || {}).length} env · ${(agent.files || []).length} files</span></div>` : ''}
             <div class="kv-row"><span class="k">Last active</span><span class="v">${esc(timeAgo(agent.lastActiveAt))}</span></div>
           </div>` : ''}
         ${agent.lastError ? `<div class="form-error" style="margin-top:0">${esc(agent.lastError)}</div>` : ''}
         <div class="agent-card-footer">
-          <button class="btn btn-outline btn-sm" data-action="agent-task" data-id="${escAttr(agent.id)}">${ICONS.play} Run task</button>
+          <button class="btn btn-outline btn-sm" data-action="agent-session" data-id="${escAttr(agent.id)}">${ICONS.message} New session</button>
           ${running
             ? `<button class="btn btn-outline btn-sm" data-action="agent-stop" data-id="${escAttr(agent.id)}" ${busyStart ? 'disabled' : ''}>${busyStart ? '<span class="spinner"></span>' : ICONS.stop} Stop</button>`
             : `<button class="btn btn-outline btn-sm" data-action="agent-start" data-id="${escAttr(agent.id)}" ${busyStart ? 'disabled' : ''}>${busyStart ? '<span class="spinner"></span>' : ICONS.play} Start</button>`}
@@ -579,37 +596,37 @@
       </div>`;
   }
 
-  function taskRowHTML(task) {
-    const agent = agentById(task.agentId);
-    const agentName = task.agentName || agent?.name || 'Unknown';
+  function sessionRowHTML(session) {
+    const agent = agentById(session.agentId);
+    const agentName = session.agentName || agent?.name || 'Unknown';
     return `
-      <tr class="clickable" data-action="open-task" data-id="${escAttr(task.id)}">
-        <td class="task-title-cell">
-          <div class="title">${esc(task.title || 'Untitled task')}</div>
-          <div class="sub">${esc(task.id)}</div>
+      <tr class="clickable" data-action="open-session" data-id="${escAttr(session.id)}">
+        <td class="session-title-cell">
+          <div class="title">${esc(session.title || 'Untitled session')}</div>
+          <div class="sub">${esc(session.id)}</div>
         </td>
         <td><span class="agent-mini">${agent ? avatarHtml(agent) : `<span class="avatar avatar-0">${esc(initials(agentName))}</span>`}<span>${esc(agentName)}</span></span></td>
-        <td>${taskStatusPill(task.status)}</td>
-        <td class="muted">${esc(timeAgo(task.createdAt))}</td>
-        <td class="muted">${esc(duration(task.startedAt || task.createdAt, task.finishedAt))}</td>
-        <td class="muted">${task.usage?.totalTokens ? formatNumber(task.usage.totalTokens) : '—'}</td>
+        <td>${sessionStatusPill(session.status)}</td>
+        <td class="muted">${esc(timeAgo(session.updatedAt || session.lastActiveAt || session.createdAt))}</td>
+        <td class="muted">${esc(session.messageCount || 0)}</td>
+        <td class="muted">${session.usage?.totalTokens ? formatNumber(session.usage.totalTokens) : '—'}</td>
       </tr>`;
   }
 
-  function recentTasksHTML(tasks, limit = 5) {
-    if (!tasks.length) {
-      return `<div class="empty-state"><div class="icon">${ICONS.tasks}</div><h3>No tasks yet</h3><p>Launch a task and it will show up here with its live transcript.</p><button class="btn btn-primary btn-sm" data-action="new-task">${ICONS.plus} Start a task</button></div>`;
+  function recentSessionsHTML(sessions, limit = 5) {
+    if (!sessions.length) {
+      return `<div class="empty-state"><div class="icon">${ICONS.sessions}</div><h3>No sessions yet</h3><p>Start a session and it will show up here with its live transcript.</p><button class="btn btn-primary btn-sm" data-action="new-session">${ICONS.plus} Start a session</button></div>`;
     }
     return `<div class="table-wrap"><table>
-      <thead><tr><th>Task</th><th>Agent</th><th>Status</th><th>Created</th></tr></thead>
-      <tbody>${tasks.slice(0, limit).map(t => {
-        const agent = agentById(t.agentId);
-        const agentName = t.agentName || agent?.name || 'Unknown';
-        return `<tr class="clickable" data-action="open-task" data-id="${escAttr(t.id)}">
-          <td class="task-title-cell"><div class="title">${esc(t.title || 'Untitled task')}</div><div class="sub">${esc(timeAgo(t.createdAt))}</div></td>
+      <thead><tr><th>Session</th><th>Agent</th><th>Status</th><th>Updated</th></tr></thead>
+      <tbody>${sessions.slice(0, limit).map(s => {
+        const agent = agentById(s.agentId);
+        const agentName = s.agentName || agent?.name || 'Unknown';
+        return `<tr class="clickable" data-action="open-session" data-id="${escAttr(s.id)}">
+          <td class="session-title-cell"><div class="title">${esc(s.title || 'Untitled session')}</div><div class="sub">${esc(timeAgo(s.updatedAt || s.createdAt))}</div></td>
           <td><span class="agent-mini">${agent ? avatarHtml(agent) : `<span class="avatar avatar-0">${esc(initials(agentName))}</span>`}<span>${esc(agentName)}</span></span></td>
-          <td>${taskStatusPill(t.status)}</td>
-          <td class="muted">${esc(duration(t.startedAt || t.createdAt, t.finishedAt))}</td>
+          <td>${sessionStatusPill(s.status)}</td>
+          <td class="muted">${esc(s.messageCount || 0)} msg</td>
         </tr>`;
       }).join('')}</tbody>
     </table></div>`;
@@ -617,7 +634,7 @@
 
   function dashboardHTML() {
     const stats = computeStats();
-    const recent = state.tasks.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    const recent = state.sessions.slice().sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
     return `
       <div class="hero">
         <div class="hero-badges">
@@ -625,10 +642,10 @@
           <span class="chip success"><span class="dot success"></span>${stats.agentsRunning} agent${stats.agentsRunning === 1 ? '' : 's'} online</span>
           <span class="chip">Agent config via API</span>
         </div>
-        <h2>A swarm for your next idea.</h2>
-        <p>Each agent runs Pi inside its own isolated OpenSandbox container. Configure the swarm, dispatch tasks, and watch every thought, tool call and token stream back live.</p>
+        <h2>One swarm, many sessions.</h2>
+        <p>Each agent runs in its own isolated OpenSandbox container. Open persistent sessions, send follow-up messages, and watch every thought, tool call and token stream back live.</p>
         <div class="hero-actions">
-          <button class="btn btn-primary" data-action="new-task" ${state.agents.length === 0 ? 'disabled' : ''}>${ICONS.play} Launch a task</button>
+          <button class="btn btn-primary" data-action="new-session" ${state.agents.length === 0 ? 'disabled' : ''}>${ICONS.message} Start a session</button>
           <button class="btn btn-outline" data-action="new-agent">${ICONS.plus} Add an agent</button>
           <a class="btn btn-ghost" data-link href="/swarm">View swarm ${ICONS.arrowRight}</a>
         </div>
@@ -640,14 +657,14 @@
           <div class="stat-sub"><span class="dot success"></span>${stats.agentsError ? `${stats.agentsError} need attention` : 'Sandboxes healthy'}</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">Active tasks</div>
-          <div class="stat-value">${stats.tasksActive}</div>
-          <div class="stat-sub"><span class="dot pending"></span>${stats.tasksRunning} running · ${stats.tasksQueued} queued</div>
+          <div class="stat-label">Active sessions</div>
+          <div class="stat-value">${stats.sessionsActive}</div>
+          <div class="stat-sub"><span class="dot pending"></span>${stats.sessionsRunning} running · ${stats.sessionsQueued} queued</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">Completed</div>
-          <div class="stat-value">${stats.tasksCompleted}</div>
-          <div class="stat-sub"><span class="dot ${stats.tasksFailed ? 'danger' : ''}"></span>${stats.tasksFailed} failed · ${stats.tasksTotal} total</div>
+          <div class="stat-label">Total sessions</div>
+          <div class="stat-value">${stats.sessionsTotal}</div>
+          <div class="stat-sub"><span class="dot ${stats.sessionsError ? 'danger' : ''}"></span>${stats.sessionsIdle} idle · ${stats.sessionsError} error</div>
         </div>
         <div class="stat-card">
           <div class="stat-label">Tokens used</div>
@@ -658,17 +675,17 @@
       <div class="dashboard-grid">
         <section>
           <div class="section-head">
-            <div><h2>Swarm</h2><p>Your Pi workers and their sandbox state.</p></div>
+            <div><h2>Swarm</h2><p>Your workers and their sandbox state.</p></div>
             <span class="spacer"></span>
             <a class="btn btn-ghost btn-sm" data-link href="/swarm">Manage swarm ${ICONS.arrowRight}</a>
           </div>
           ${state.agents.length ? `<div class="agent-grid">${state.agents.map(a => agentCardHTML(a, false)).join('')}</div>` : `
-            <div class="card"><div class="empty-state"><div class="icon">${ICONS.swarm}</div><h3>Build your swarm</h3><p>Add a Pi agent with its own sandbox image, env vars and config files.</p><button class="btn btn-primary btn-sm" data-action="new-agent">${ICONS.plus} Add agent</button></div></div>`}
+            <div class="card"><div class="empty-state"><div class="icon">${ICONS.swarm}</div><h3>Build your swarm</h3><p>Add an agent with its own sandbox image, runtime, env vars and config files.</p><button class="btn btn-primary btn-sm" data-action="new-agent">${ICONS.plus} Add agent</button></div></div>`}
         </section>
         <aside style="display:flex;flex-direction:column;gap:16px">
           <section class="card">
-            <div class="card-header"><div><h2>Recent activity</h2><div class="sub">Latest tasks across the swarm</div></div><span class="spacer"></span><a class="btn btn-ghost btn-sm" data-link href="/tasks">All tasks</a></div>
-            <div class="card-body" style="padding:10px 12px 12px">${recentTasksHTML(recent, 6)}</div>
+            <div class="card-header"><div><h2>Recent sessions</h2><div class="sub">Latest conversations across the swarm</div></div><span class="spacer"></span><a class="btn btn-ghost btn-sm" data-link href="/sessions">All sessions</a></div>
+            <div class="card-body" style="padding:10px 12px 12px">${recentSessionsHTML(recent, 6)}</div>
           </section>
           <section class="card">
             <div class="card-header"><div><h2>Runtime</h2><div class="sub">Managed by the orchestrator</div></div></div>
@@ -676,7 +693,7 @@
               <div class="kv-list">
                 <div class="kv-row"><span class="k">Sandbox</span><span class="v mono">OpenSandbox Docker</span></div>
                 <div class="kv-row"><span class="k">Agent config</span><span class="v">Supplied per API request</span></div>
-                <div class="kv-row"><span class="k">Parallel cap</span><span class="v">${esc(state.maxParallel || 4)} tasks</span></div>
+                <div class="kv-row"><span class="k">Parallel cap</span><span class="v">${esc(state.maxParallel || 4)} runs</span></div>
               </div>
             </div>
           </section>
@@ -687,36 +704,36 @@
   function swarmHTML() {
     return `
       <div class="section-head">
-        <div><h2>Agents</h2><p>${state.agents.length} worker${state.agents.length === 1 ? '' : 's'} configured. Each runs Pi in its own sandbox.</p></div>
+        <div><h2>Agents</h2><p>${state.agents.length} worker${state.agents.length === 1 ? '' : 's'} configured. Each runs its runtime in its own sandbox.</p></div>
         <span class="spacer"></span>
         <button class="btn btn-primary" data-action="new-agent">${ICONS.plus} Add agent</button>
       </div>
       ${state.agents.length ? `<div class="agent-grid">${state.agents.map(a => agentCardHTML(a, true)).join('')}</div>` : `
-        <div class="card"><div class="empty-state"><div class="icon">${ICONS.swarm}</div><h3>No agents configured</h3><p>Create your first Pi agent to start dispatching tasks inside OpenSandbox.</p><button class="btn btn-primary btn-sm" data-action="new-agent">${ICONS.plus} Add agent</button></div></div>`}`;
+        <div class="card"><div class="empty-state"><div class="icon">${ICONS.swarm}</div><h3>No agents configured</h3><p>Create your first agent to start sessions inside OpenSandbox.</p><button class="btn btn-primary btn-sm" data-action="new-agent">${ICONS.plus} Add agent</button></div></div>`}`;
   }
 
-  function tasksHTML() {
+  function sessionsHTML() {
     const filters = [
-      ['all', 'All'], ['running', 'Running'], ['queued', 'Queued'], ['completed', 'Completed'], ['failed', 'Failed'], ['cancelled', 'Cancelled'],
+      ['all', 'All'], ['running', 'Running'], ['queued', 'Queued'], ['idle', 'Idle'], ['error', 'Error'],
     ];
     const counts = {};
-    for (const t of state.tasks) counts[t.status] = (counts[t.status] || 0) + 1;
-    const filtered = state.taskFilter === 'all' ? state.tasks : state.tasks.filter(t => t.status === state.taskFilter);
-    const sorted = filtered.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    for (const s of state.sessions) counts[s.status] = (counts[s.status] || 0) + 1;
+    const filtered = state.sessionFilter === 'all' ? state.sessions : state.sessions.filter(s => s.status === state.sessionFilter);
+    const sorted = filtered.slice().sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
     return `
       <div class="section-head">
-        <div><h2>Task queue</h2><p>Tasks are queued per agent and streamed live while they run.</p></div>
+        <div><h2>Sessions</h2><p>Persistent conversations with agents. Each session keeps its own transcript, context and usage.</p></div>
         <span class="spacer"></span>
-        <button class="btn btn-primary" data-action="new-task" ${state.agents.length === 0 ? 'disabled' : ''}>${ICONS.plus} New task</button>
+        <button class="btn btn-primary" data-action="new-session" ${state.agents.length === 0 ? 'disabled' : ''}>${ICONS.plus} New session</button>
       </div>
       <div class="filter-row">
-        ${filters.map(([key, label]) => `<button class="filter-btn ${state.taskFilter === key ? 'active' : ''}" data-action="filter-tasks" data-filter="${key}">${label}${key !== 'all' ? ` <span class="count">${counts[key] || 0}</span>` : ` <span class="count">${state.tasks.length}</span>`}</button>`).join('')}
+        ${filters.map(([key, label]) => `<button class="filter-btn ${state.sessionFilter === key ? 'active' : ''}" data-action="filter-sessions" data-filter="${key}">${label}${key !== 'all' ? ` <span class="count">${counts[key] || 0}</span>` : ` <span class="count">${state.sessions.length}</span>`}</button>`).join('')}
       </div>
       <div class="card">
         ${sorted.length ? `<div class="table-wrap"><table>
-          <thead><tr><th>Task</th><th>Agent</th><th>Status</th><th>Created</th><th>Duration</th><th>Tokens</th></tr></thead>
-          <tbody>${sorted.map(taskRowHTML).join('')}</tbody>
-        </table></div>` : `<div class="empty-state"><div class="icon">${ICONS.tasks}</div><h3>${state.tasks.length ? 'No tasks in this view' : 'No tasks yet'}</h3><p>${state.tasks.length ? 'Try another filter or dispatch a new task.' : 'Pick an agent, write a prompt, and watch the sandbox do the work.'}</p>${state.agents.length ? `<button class="btn btn-primary btn-sm" data-action="new-task">${ICONS.plus} Start a task</button>` : ''}</div>`}
+          <thead><tr><th>Session</th><th>Agent</th><th>Status</th><th>Updated</th><th>Messages</th><th>Tokens</th></tr></thead>
+          <tbody>${sorted.map(sessionRowHTML).join('')}</tbody>
+        </table></div>` : `<div class="empty-state"><div class="icon">${ICONS.sessions}</div><h3>${state.sessions.length ? 'No sessions in this view' : 'No sessions yet'}</h3><p>${state.sessions.length ? 'Try another filter or open a new session.' : 'Pick an agent, start a session, and watch the conversation unfold.'}</p>${state.agents.length ? `<button class="btn btn-primary btn-sm" data-action="new-session">${ICONS.plus} Start a session</button>` : ''}</div>`}
       </div>`;
   }
 
@@ -725,7 +742,7 @@
     const toolMap = new Map();
     for (const ev of events || []) {
       if (ev.type === 'tool_start') {
-        const item = { type: 'tool', toolName: ev.toolName || 'tool', toolId: ev.toolCallId || '', args: ev.args, result: undefined, isError: false, durationMs: undefined };
+        const item = { type: 'tool', toolName: ev.toolName || 'tool', toolId: ev.toolCallId || '', args: ev.args, result: undefined, isError: false, durationMs: undefined, messageId: ev.messageId };
         items.push(item);
         if (ev.toolCallId) toolMap.set(ev.toolCallId, item);
       } else if (ev.type === 'tool_result') {
@@ -735,7 +752,7 @@
           item.isError = !!ev.isError;
           item.durationMs = ev.durationMs;
         } else {
-          items.push({ type: 'tool', toolName: ev.toolName || 'tool', toolId: ev.toolCallId || '', args: undefined, result: ev.result || '', isError: !!ev.isError, durationMs: ev.durationMs });
+          items.push({ type: 'tool', toolName: ev.toolName || 'tool', toolId: ev.toolCallId || '', args: undefined, result: ev.result || '', isError: !!ev.isError, durationMs: ev.durationMs, messageId: ev.messageId });
         }
       } else {
         items.push(ev);
@@ -768,21 +785,23 @@
       </div>`;
   }
 
-  function renderTimeline(task, agent) {
-    const items = timelineItems(task.events || []);
+  function renderTimeline(session, agent) {
+    const items = timelineItems(session.events || []);
     const parts = [];
-    parts.push(`
-      <div class="prompt-bubble">
-        <div class="bubble-label">${ICONS.message} You · ${esc(formatDate(task.createdAt))}</div>
-        <div class="bubble-text">${esc(task.prompt)}</div>
-      </div>`);
+    const agentLabel = agent?.name || session.agentName || 'Agent';
     for (const item of items) {
-      if (item.type === 'tool') {
+      if (item.type === 'user') {
+        parts.push(`
+          <div class="prompt-bubble">
+            <div class="bubble-label">${ICONS.message} You · ${esc(formatDate(item.timestamp))}</div>
+            <div class="bubble-text">${esc(item.text || '')}</div>
+          </div>`);
+      } else if (item.type === 'tool') {
         parts.push(renderToolCard(item));
       } else if (item.type === 'assistant') {
         parts.push(`
           <div class="assistant-bubble">
-            <div class="bubble-label">${avatarHtml(agent || { name: task.agentName || 'Agent', id: task.agentId })} ${esc(agent?.name || task.agentName || 'Agent')}</div>
+            <div class="bubble-label">${avatarHtml(agent || { name: agentLabel, id: session.agentId })} ${esc(agentLabel)}</div>
             <div class="bubble-text markdown">${mdToHtml(item.text || '')}</div>
           </div>`);
       } else if (item.type === 'thinking') {
@@ -799,15 +818,15 @@
       } else if (item.type === 'error') {
         parts.push(`<div class="error-card">${esc(item.text || 'Agent error')}</div>`);
       } else if (item.type === 'complete') {
-        parts.push(`<div class="status-line">${ICONS.check} ${esc(item.text || 'Task completed')}</div>`);
+        parts.push(`<div class="status-line">${ICONS.check} ${esc(item.text || 'Turn completed')}</div>`);
       }
     }
-    const live = state.live[task.id] || {};
-    if (task.status === 'running') {
+    const live = state.live[session.id] || {};
+    if (session.status === 'running') {
       if (live.text) {
         parts.push(`
           <div class="assistant-bubble">
-            <div class="bubble-label">${avatarHtml(agent || { name: task.agentName || 'Agent', id: task.agentId })} ${esc(agent?.name || task.agentName || 'Agent')}</div>
+            <div class="bubble-label">${avatarHtml(agent || { name: agentLabel, id: session.agentId })} ${esc(agentLabel)}</div>
             <div class="bubble-text markdown">${mdToHtml(live.text)}<span class="live-cursor"></span></div>
           </div>`);
       } else if (live.thinking) {
@@ -819,64 +838,77 @@
       } else if (!items.some(i => i.type === 'tool' && i.result === undefined)) {
         parts.push(`<div class="status-line"><span class="spinner"></span> Agent is working…</div>`);
       }
+    } else if (session.status === 'queued') {
+      parts.push(`<div class="status-line"><span class="spinner"></span> Waiting for an agent to pick up this message…</div>`);
     }
     return parts.join('');
   }
 
-  function taskDetailHTML() {
-    if (state.taskLoading) {
-      return `<div class="card"><div class="empty-state"><span class="spinner"></span><h3 style="margin-top:10px">Loading task…</h3></div></div>`;
+  function sessionDetailHTML() {
+    if (state.sessionLoading) {
+      return `<div class="card"><div class="empty-state"><span class="spinner"></span><h3 style="margin-top:10px">Loading session…</h3></div></div>`;
     }
-    if (state.taskError) {
-      return `<div class="card"><div class="empty-state"><div class="icon">${ICONS.alert}</div><h3>Could not load task</h3><p>${esc(state.taskError)}</p><a class="btn btn-outline btn-sm" data-link href="/tasks">${ICONS.chevronLeft} Back to tasks</a></div></div>`;
+    if (state.sessionError) {
+      return `<div class="card"><div class="empty-state"><div class="icon">${ICONS.alert}</div><h3>Could not load session</h3><p>${esc(state.sessionError)}</p><a class="btn btn-outline btn-sm" data-link href="/sessions">${ICONS.chevronLeft} Back to sessions</a></div></div>`;
     }
-    const task = state.activeTask;
-    if (!task) {
-      return `<div class="card"><div class="empty-state"><div class="icon">${ICONS.tasks}</div><h3>Task not found</h3><p>It may have been deleted.</p><a class="btn btn-outline btn-sm" data-link href="/tasks">${ICONS.chevronLeft} Back to tasks</a></div></div>`;
+    const session = state.activeSession;
+    if (!session) {
+      return `<div class="card"><div class="empty-state"><div class="icon">${ICONS.sessions}</div><h3>Session not found</h3><p>It may have been deleted.</p><a class="btn btn-outline btn-sm" data-link href="/sessions">${ICONS.chevronLeft} Back to sessions</a></div></div>`;
     }
-    const agent = agentById(task.agentId);
-    const active = task.status === 'running' || task.status === 'queued';
-    const usage = task.usage || {};
-    const s = statusMeta(task.status);
+    const agent = agentById(session.agentId);
+    const active = session.status === 'running' || session.status === 'queued';
+    const usage = session.usage || {};
+    const s = statusMeta(session.status);
+    const messageCount = (session.messages || []).length;
     return `
-      <div style="margin-bottom:12px"><a class="btn btn-ghost btn-sm" data-link href="/tasks" style="padding-left:0">${ICONS.chevronLeft} All tasks</a></div>
-      <div class="task-detail-head">
+      <div style="margin-bottom:12px"><a class="btn btn-ghost btn-sm" data-link href="/sessions" style="padding-left:0">${ICONS.chevronLeft} All sessions</a></div>
+      <div class="session-detail-head">
         <div>
-          <h2>${esc(task.title || 'Untitled task')}</h2>
+          <h2>${esc(session.title || 'Untitled session')}</h2>
           <div class="meta">
-            ${taskStatusPill(task.status)}
-            <span class="agent-mini">${agent ? avatarHtml(agent) : `<span class="avatar avatar-0">${esc(initials(task.agentName || 'Agent'))}</span>`}<span>${esc(agent?.name || task.agentName || 'Unknown agent')}</span></span>
-            <span>${esc(formatDate(task.createdAt))}</span>
-            <span>${esc(duration(task.startedAt || task.createdAt, task.finishedAt))}</span>
+            ${sessionStatusPill(session.status)}
+            <span class="agent-mini">${agent ? avatarHtml(agent) : `<span class="avatar avatar-0">${esc(initials(session.agentName || 'Agent'))}</span>`}<span>${esc(agent?.name || session.agentName || 'Unknown agent')}</span></span>
+            <span>${esc(formatDate(session.createdAt))}</span>
+            <span>${esc(timeAgo(session.updatedAt || session.lastActiveAt))}</span>
           </div>
         </div>
         <div class="actions">
-          ${active ? `<button class="btn btn-outline btn-sm" data-action="task-cancel" data-id="${escAttr(task.id)}">${ICONS.stop} Cancel</button>` : ''}
-          <button class="btn btn-danger-ghost btn-sm" data-action="task-delete" data-id="${escAttr(task.id)}">${ICONS.trash} Delete</button>
+          ${active ? `<button class="btn btn-outline btn-sm" data-action="session-cancel" data-id="${escAttr(session.id)}">${ICONS.stop} Cancel</button>` : ''}
+          <button class="btn btn-danger-ghost btn-sm" data-action="session-delete" data-id="${escAttr(session.id)}">${ICONS.trash} Delete</button>
         </div>
       </div>
-      <div class="task-layout">
-        <section class="card transcript" id="transcript">
-          ${renderTimeline(task, agent)}
-        </section>
-        <aside class="task-side">
+      <div class="session-layout">
+        <div class="session-conversation">
+          <section class="card transcript" id="transcript">
+            ${renderTimeline(session, agent)}
+          </section>
+          <form id="composer-form" class="card composer" data-session-id="${escAttr(session.id)}">
+            <textarea class="textarea" name="message" rows="3" placeholder="Message ${escAttr(agent?.name || session.agentName || 'agent')}…" required></textarea>
+            <div class="composer-actions">
+              <span class="hint">${active ? 'Send queues a follow-up; Steer interrupts the current turn.' : 'Messages stay in this session and keep its conversation context.'}</span>
+              <span class="spacer"></span>
+              ${active ? `<button type="submit" class="btn btn-outline btn-sm" data-mode="steer">${ICONS.stop} Steer</button>` : ''}
+              <button type="submit" class="btn btn-primary btn-sm" data-mode="auto">${ICONS.send} Send</button>
+            </div>
+          </form>
+        </div>
+        <aside class="session-side">
           <section class="card">
-            <div class="card-header"><div><h2>Run details</h2><div class="sub">${esc(task.id)}</div></div></div>
+            <div class="card-header"><div><h2>Session details</h2><div class="sub">${esc(session.id)}</div></div></div>
             <div class="card-body">
               <div class="kv-list">
-                <div class="kv-row"><span class="k">Agent</span><span class="v">${esc(agent?.name || task.agentName || '—')}</span></div>
+                <div class="kv-row"><span class="k">Agent</span><span class="v">${esc(agent?.name || session.agentName || '—')}</span></div>
                 <div class="kv-row"><span class="k">Role</span><span class="v">${esc(agent?.role || '—')}</span></div>
-                ${task.steerOf ? `<div class="kv-row"><span class="k">Steer of</span><span class="v mono">${esc(task.steerOf)}</span></div>` : ''}
                 <div class="kv-row"><span class="k">Status</span><span class="v">${esc(s.label)}</span></div>
-                <div class="kv-row"><span class="k">Sandbox</span><span class="v mono">${esc(task.sandboxId || '—')}</span></div>
-                <div class="kv-row"><span class="k">Started</span><span class="v">${esc(formatDate(task.startedAt))}</span></div>
-                <div class="kv-row"><span class="k">Finished</span><span class="v">${esc(formatDate(task.finishedAt))}</span></div>
-                <div class="kv-row"><span class="k">Exit code</span><span class="v mono">${task.exitCode === undefined || task.exitCode === null ? '—' : esc(task.exitCode)}</span></div>
+                <div class="kv-row"><span class="k">Messages</span><span class="v">${esc(messageCount)}</span></div>
+                <div class="kv-row"><span class="k">Sandbox</span><span class="v mono">${esc(session.sandboxId || '—')}</span></div>
+                <div class="kv-row"><span class="k">Created</span><span class="v">${esc(formatDate(session.createdAt))}</span></div>
+                <div class="kv-row"><span class="k">Updated</span><span class="v">${esc(formatDate(session.updatedAt))}</span></div>
               </div>
             </div>
           </section>
           <section class="card">
-            <div class="card-header"><div><h2>Usage</h2><div class="sub">Reported by Pi</div></div></div>
+            <div class="card-header"><div><h2>Usage</h2><div class="sub">Reported by the agent runtime</div></div></div>
             <div class="card-body">
               <div class="kv-list">
                 <div class="kv-row"><span class="k">Input</span><span class="v mono">${formatNumber(usage.input || 0)}</span></div>
@@ -887,24 +919,14 @@
               </div>
             </div>
           </section>
-          ${task.status === 'running' ? `
-          <section class="card">
-            <div class="card-header"><div><h2>Steer agent</h2><div class="sub">Interrupt this run and send a new instruction in the same Pi session.</div></div></div>
-            <div class="card-body">
-              <form id="steer-form" data-agent-id="${escAttr(task.agentId)}">
-                <textarea class="textarea" name="message" rows="3" placeholder="Stop and do this instead…" required></textarea>
-                <div style="margin-top:8px;display:flex;justify-content:flex-end"><button class="btn btn-primary btn-sm" type="submit">${ICONS.play} Steer</button></div>
-              </form>
-            </div>
-          </section>` : ''}
-          ${task.error ? `<div class="form-error" style="margin-top:0">${esc(task.error)}</div>` : ''}
+          ${session.lastError ? `<div class="form-error" style="margin-top:0">${esc(session.lastError)}</div>` : ''}
         </aside>
       </div>`;
   }
 
   function settingsHTML() {
     const origin = location.origin;
-    const curlSnippet = `# Create an agent — sandbox, env and files are passed in the request
+    const curlSnippet = `# Create an agent — sandbox, runtime, env and files are passed in the request
 curl -X POST '${origin}/api/v1/agents' \\
   -H 'X-API-Key: $ORCHESTRATOR_API_KEY' \\
   -H 'Content-Type: application/json' \\
@@ -918,20 +940,17 @@ curl -X POST '${origin}/api/v1/agents' \\
     "resourceLimits":{"cpu":"1","memory":"1Gi"}
   }'
 
-# Configure an existing agent
-curl -X PATCH '${origin}/api/v1/agents/<agent-id>' \\
+# Start a session with an optional opening message
+curl -X POST '${origin}/api/v1/sessions' \\
   -H 'X-API-Key: $ORCHESTRATOR_API_KEY' \\
   -H 'Content-Type: application/json' \\
-  -d '{"systemPrompt":"You are a careful builder."}'
+  -d '{"agentId":"<agent-id>","title":"Build notes","message":"Create hello.py and run it."}'
 
-# Start its sandbox and send a message
-curl -X POST '${origin}/api/v1/agents/<agent-id>/start' \\
-  -H 'X-API-Key: $ORCHESTRATOR_API_KEY'
-
-curl -X POST '${origin}/api/v1/agents/<agent-id>/messages' \\
+# Send another message in the same session (mode=auto/queue/steer/follow_up)
+curl -X POST '${origin}/api/v1/sessions/<session-id>/messages' \\
   -H 'X-API-Key: $ORCHESTRATOR_API_KEY' \\
   -H 'Content-Type: application/json' \\
-  -d '{"message":"Create hello.py and run it.","mode":"auto"}'
+  -d '{"message":"Now summarize what you changed.","mode":"auto"}'
 
 # Execute a one-shot command or get a container shell command
 curl -X POST '${origin}/api/v1/agents/<agent-id>/exec' \\
@@ -942,7 +961,7 @@ curl -X POST '${origin}/api/v1/agents/<agent-id>/exec' \\
 curl '${origin}/api/v1/agents/<agent-id>/shell' \\
   -H 'X-API-Key: $ORCHESTRATOR_API_KEY'
 
-# Watch live task events (SSE)
+# Watch live session events (SSE)
 curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
     return `
       <div class="settings-grid">
@@ -952,7 +971,7 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
             <div class="kv-row"><span class="k">API origin</span><span class="v mono">${esc(origin)}</span></div>
             <div class="kv-row"><span class="k">Sandbox API</span><span class="v mono">opensandbox-server:8080</span></div>
             <div class="kv-row"><span class="k">Agent config</span><span class="v">Supplied per API request</span></div>
-            <div class="kv-row"><span class="k">Parallel cap</span><span class="v">${esc(state.maxParallel || 4)} tasks</span></div>
+            <div class="kv-row"><span class="k">Parallel cap</span><span class="v">${esc(state.maxParallel || 4)} runs</span></div>
             <div class="kv-row"><span class="k">Orchestrator</span><span class="v mono">v${esc(state.version)}</span></div>
           </div></div>
         </section>
@@ -964,7 +983,7 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
               <button class="switch ${state.theme === 'light' ? 'on' : ''}" data-action="theme-toggle" aria-label="Toggle theme"></button>
             </div>
             <div class="toggle-row" style="border-top:1px solid var(--border);margin-top:8px;padding-top:13px">
-              <div class="text"><strong>Session</strong><span>API key is stored in localStorage for this browser only.</span></div>
+              <div class="text"><strong>Browser session</strong><span>API key is stored in localStorage for this browser only.</span></div>
               <button class="btn btn-outline btn-sm" data-action="logout">${ICONS.logout} Lock</button>
             </div>
           </div>
@@ -988,8 +1007,8 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
     applyTheme();
     if (!state.authed) { renderLogin(); return; }
     const pageHtml = state.route.name === 'swarm' ? swarmHTML()
-      : state.route.name === 'tasks' ? tasksHTML()
-      : state.route.name === 'task' ? taskDetailHTML()
+      : state.route.name === 'sessions' ? sessionsHTML()
+      : state.route.name === 'session' ? sessionDetailHTML()
       : state.route.name === 'settings' ? settingsHTML()
       : dashboardHTML();
     root.innerHTML = `
@@ -1000,7 +1019,7 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
           <div class="main-scroll"><div class="page">${pageHtml}</div></div>
         </div>
       </div>`;
-    if (state.route.name === 'task' && state.stickBottom) {
+    if (state.route.name === 'session' && state.stickBottom) {
       const transcript = document.getElementById('transcript');
       if (transcript) transcript.scrollTop = transcript.scrollHeight;
       state.stickBottom = false;
@@ -1018,55 +1037,55 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
   }
 
   async function loadAll() {
-    const [overview, tasksRes] = await Promise.all([
+    const [overview, sessionsRes] = await Promise.all([
       api('/api/v1/overview'),
-      api('/api/v1/tasks'),
+      api('/api/v1/sessions'),
     ]);
-    state.version = overview.version || '0.1.0';
+    state.version = overview.version || '0.2.0';
     state.agents = overview.agents || [];
-    state.tasks = tasksRes.items || [];
+    state.sessions = sessionsRes.items || [];
     state.maxParallel = overview.maxParallel || 4;
     state.authed = true;
     state.authError = '';
   }
 
-  async function loadTaskDetail(id, silent = false) {
-    state.activeTaskId = id;
+  async function loadSessionDetail(id, silent = false) {
+    state.activeSessionId = id;
     if (!silent) {
-      state.taskLoading = true;
-      state.taskError = '';
-      state.activeTask = null;
+      state.sessionLoading = true;
+      state.sessionError = '';
+      state.activeSession = null;
       scheduleRender();
     }
     try {
-      const task = await api('/api/v1/tasks/' + encodeURIComponent(id));
-      if (state.activeTaskId !== id) return;
-      state.activeTask = task;
-      state.taskLoading = false;
-      state.taskError = '';
+      const session = await api('/api/v1/sessions/' + encodeURIComponent(id));
+      if (state.activeSessionId !== id) return;
+      state.activeSession = session;
+      state.sessionLoading = false;
+      state.sessionError = '';
       if (!state.live[id]) state.live[id] = { text: '', thinking: '' };
       scheduleRender(true);
     } catch (err) {
-      if (state.activeTaskId !== id) return;
+      if (state.activeSessionId !== id) return;
       if (err.status === 401) { handleAuthLost(); return; }
-      state.taskLoading = false;
-      state.taskError = err.message;
-      state.activeTask = null;
+      state.sessionLoading = false;
+      state.sessionError = err.message;
+      state.activeSession = null;
       scheduleRender();
     }
   }
 
   function onRouteChange(silent = false) {
     state.route = parseRoute();
-    if (state.route.name === 'task') {
-      if (state.activeTaskId !== state.route.id || !state.activeTask) {
-        loadTaskDetail(state.route.id);
+    if (state.route.name === 'session') {
+      if (state.activeSessionId !== state.route.id || !state.activeSession) {
+        loadSessionDetail(state.route.id);
       } else {
         scheduleRender();
       }
     } else {
-      state.activeTaskId = null;
-      state.activeTask = null;
+      state.activeSessionId = null;
+      state.activeSession = null;
       if (!silent) scheduleRender();
     }
   }
@@ -1107,10 +1126,10 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
     else state.agents.push(agent);
   }
 
-  function upsertTaskSummary(task) {
-    const idx = state.tasks.findIndex(t => t.id === task.id);
-    if (idx >= 0) state.tasks[idx] = { ...state.tasks[idx], ...task };
-    else state.tasks.unshift(task);
+  function upsertSessionSummary(session) {
+    const idx = state.sessions.findIndex(s => s.id === session.id);
+    if (idx >= 0) state.sessions[idx] = { ...state.sessions[idx], ...session };
+    else state.sessions.unshift(session);
   }
 
   function handleSSEMessage(msg) {
@@ -1126,59 +1145,71 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
       scheduleRender();
       return;
     }
-    if (msg.type === 'task.updated') {
-      const previous = taskById(payload.id);
-      upsertTaskSummary(payload);
-      if (state.activeTaskId === payload.id && state.activeTask) {
-        const prevStatus = state.activeTask.status;
-        state.activeTask = { ...state.activeTask, ...payload, events: state.activeTask.events || [] };
-        if (prevStatus !== payload.status) {
-          if (state.activeTask.status === 'completed' || state.activeTask.status === 'failed' || state.activeTask.status === 'cancelled') {
+    if (msg.type === 'session.updated') {
+      const previous = sessionById(payload.id);
+      upsertSessionSummary(payload);
+      if (state.activeSessionId === payload.id && state.activeSession) {
+        const prevStatus = state.activeSession.status;
+        state.activeSession = {
+          ...state.activeSession,
+          title: payload.title !== undefined ? payload.title : state.activeSession.title,
+          agentName: payload.agentName || state.activeSession.agentName,
+          status: payload.status,
+          updatedAt: payload.updatedAt || state.activeSession.updatedAt,
+          lastActiveAt: payload.lastActiveAt || state.activeSession.lastActiveAt,
+          lastError: payload.lastError || '',
+          usage: payload.usage || state.activeSession.usage,
+          messageCount: payload.messageCount,
+        };
+        if (prevStatus !== payload.status || (previous && previous.status !== payload.status)) {
+          if (payload.status !== 'running') {
             const live = state.live[payload.id];
             if (live) { live.text = ''; live.thinking = ''; }
-            loadTaskDetail(payload.id, true);
+            loadSessionDetail(payload.id, true);
           }
         }
-      } else if (state.route.name === 'task' && state.route.id === payload.id && !state.activeTask) {
-        loadTaskDetail(payload.id, true);
+      } else if (state.route.name === 'session' && state.route.id === payload.id && !state.activeSession) {
+        loadSessionDetail(payload.id, true);
       }
-      scheduleRender(state.route.name === 'task' && state.route.id === payload.id);
+      scheduleRender(state.route.name === 'session' && state.route.id === payload.id);
       return;
     }
-    if (msg.type === 'task.event') {
-      const taskId = payload.taskId;
+    if (msg.type === 'session.event') {
+      const sessionId = payload.sessionId;
       const event = payload.event;
-      if (state.activeTaskId === taskId && state.activeTask) {
-        if (!state.activeTask.events) state.activeTask.events = [];
-        if (!state.activeTask.events.some(e => e.seq === event.seq)) {
-          state.activeTask.events.push(event);
+      if (state.activeSessionId === sessionId && state.activeSession) {
+        if (!state.activeSession.events) state.activeSession.events = [];
+        if (!state.activeSession.events.some(e => e.seq === event.seq)) {
+          state.activeSession.events.push(event);
         }
-        const live = state.live[taskId];
+        const live = state.live[sessionId];
         if (live && event.type === 'assistant') {
           live.text = '';
           live.thinking = '';
         }
         scheduleRender(true);
       }
-      const summary = taskById(taskId);
-      if (summary && event.type !== 'assistant' && event.type !== 'thinking') {
-        summary.eventCount = (summary.eventCount || 0) + 1;
-      }
+      const summary = sessionById(sessionId);
+      if (summary) summary.eventCount = (summary.eventCount || 0) + 1;
       return;
     }
-    if (msg.type === 'task.delta') {
-      const { taskId, kind, text } = payload || {};
-      if (!taskId || state.activeTaskId !== taskId) return;
-      if (!state.live[taskId]) state.live[taskId] = { text: '', thinking: '' };
-      if (kind === 'thinking') state.live[taskId].thinking += text || '';
-      else state.live[taskId].text += text || '';
+    if (msg.type === 'session.delta') {
+      const { sessionId, kind, text } = payload || {};
+      if (!sessionId || state.activeSessionId !== sessionId) return;
+      if (!state.live[sessionId]) state.live[sessionId] = { text: '', thinking: '' };
+      if (kind === 'thinking') state.live[sessionId].thinking += text || '';
+      else state.live[sessionId].text += text || '';
       scheduleRender(true);
       return;
     }
-    if (msg.type === 'task.deleted') {
-      state.tasks = state.tasks.filter(t => t.id !== payload.taskId);
-      if (state.route.name === 'task' && state.route.id === payload.taskId) {
-        navigate('/tasks');
+    if (msg.type === 'session.deleted') {
+      state.sessions = state.sessions.filter(s => s.id !== payload.sessionId);
+      if (state.activeSessionId === payload.sessionId) {
+        state.activeSessionId = null;
+        state.activeSession = null;
+      }
+      if (state.route.name === 'session' && state.route.id === payload.sessionId) {
+        navigate('/sessions');
       } else {
         scheduleRender();
       }
@@ -1197,8 +1228,8 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
       state.authed = true;
       state.authError = '';
       connectSSE();
-      if (state.route.name === 'task') {
-        loadTaskDetail(state.route.id);
+      if (state.route.name === 'session') {
+        loadSessionDetail(state.route.id);
       } else {
         render();
       }
@@ -1224,7 +1255,7 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
     api('/api/v1/overview').then(() => loadAll()).then(() => {
       localStorage.setItem('a3s-api-key', key);
       connectSSE();
-      if (state.route.name === 'task') loadTaskDetail(state.route.id);
+      if (state.route.name === 'session') loadSessionDetail(state.route.id);
       else render();
     }).catch((err) => {
       state.key = localStorage.getItem('a3s-api-key') || '';
@@ -1233,27 +1264,27 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
     });
   }
 
-  async function handleTaskSubmit(form) {
+  async function handleSessionSubmit(form) {
     const fd = new FormData(form);
     const draft = {
       agentId: String(fd.get('agentId') || ''),
       title: String(fd.get('title') || ''),
-      prompt: String(fd.get('prompt') || ''),
+      message: String(fd.get('message') || ''),
     };
     const payload = {
       agentId: draft.agentId,
       title: draft.title.trim(),
-      prompt: draft.prompt.trim(),
+      message: draft.message.trim(),
     };
-    if (!payload.prompt) { state.modal = { ...state.modal, draft, error: 'Please write a prompt.' }; renderModal(); return; }
+    if (!payload.agentId) { state.modal = { ...state.modal, draft, error: 'Choose an agent first.' }; renderModal(); return; }
     state.modal = { ...state.modal, draft, busy: true, error: '' };
     renderModal();
     try {
-      const task = await api('/api/v1/tasks', { method: 'POST', body: payload });
+      const session = await api('/api/v1/sessions', { method: 'POST', body: payload });
       closeModal();
-      upsertTaskSummary({ ...task, eventCount: 0 });
-      toast('Task queued', 'success');
-      navigate('/tasks/' + encodeURIComponent(task.id));
+      upsertSessionSummary(sessionSummary(session));
+      toast(session.messages?.length ? 'Session started' : 'Session created', 'success');
+      navigate('/sessions/' + encodeURIComponent(session.id));
     } catch (err) {
       if (err.status === 401) { handleAuthLost(); return; }
       state.modal = { ...state.modal, draft, busy: false, error: err.message };
@@ -1338,19 +1369,21 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
     }
   }
 
-  async function handleSteerSubmit(form) {
+  async function handleComposerSubmit(form, mode) {
     const fd = new FormData(form);
-    const agentId = form.dataset.agentId;
+    const sessionId = form.dataset.sessionId;
     const message = String(fd.get('message') || '').trim();
-    if (!message) { toast('Write a steering message', 'error'); return; }
+    if (!message) { toast('Write a message', 'error'); return; }
     try {
-      const task = await api('/api/v1/agents/' + encodeURIComponent(agentId) + '/messages', {
+      const updated = await api('/api/v1/sessions/' + encodeURIComponent(sessionId) + '/messages', {
         method: 'POST',
-        body: { message, mode: 'steer' },
+        body: { message, mode: mode || 'auto' },
       });
-      upsertTaskSummary({ ...task, eventCount: 0 });
-      toast('Steering message queued', 'success');
-      navigate('/tasks/' + encodeURIComponent(task.id));
+      state.activeSession = updated;
+      state.live[sessionId] = { text: '', thinking: '' };
+      upsertSessionSummary(sessionSummary(updated));
+      toast(mode === 'steer' ? 'Steering message queued' : 'Message sent', 'success');
+      scheduleRender(true);
     } catch (err) {
       toast(err.message, 'error');
     }
@@ -1358,12 +1391,12 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
 
   async function handleAction(action, el) {
     switch (action) {
-      case 'new-task':
+      case 'new-session':
         if (!state.agents.length) { toast('Create an agent first', 'error'); return; }
-        openModal({ type: 'task', agentId: state.agents[0].id });
+        openModal({ type: 'session', agentId: state.agents[0].id });
         return;
-      case 'agent-task':
-        openModal({ type: 'task', agentId: el.dataset.id });
+      case 'agent-session':
+        openModal({ type: 'session', agentId: el.dataset.id });
         return;
       case 'new-agent':
         openModal({ type: 'agent', agentId: null });
@@ -1403,16 +1436,16 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
       case 'refresh':
         withBusy('refresh', async () => {
           await loadAll();
-          if (state.route.name === 'task') await loadTaskDetail(state.route.id, true);
+          if (state.route.name === 'session') await loadSessionDetail(state.route.id, true);
           toast('Refreshed');
         }).catch(err => toast(err.message, 'error'));
         return;
-      case 'filter-tasks':
-        state.taskFilter = el.dataset.filter || 'all';
+      case 'filter-sessions':
+        state.sessionFilter = el.dataset.filter || 'all';
         scheduleRender();
         return;
-      case 'open-task':
-        navigate('/tasks/' + encodeURIComponent(el.dataset.id));
+      case 'open-session':
+        navigate('/sessions/' + encodeURIComponent(el.dataset.id));
         return;
       case 'agent-start':
         withBusy('agent:' + el.dataset.id, async () => {
@@ -1431,36 +1464,43 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
       case 'agent-delete': {
         const agent = agentById(el.dataset.id);
         if (!agent) return;
-        if (!window.confirm(`Delete agent "${agent.name}" and stop its sandbox?`)) return;
+        if (!window.confirm(`Delete agent "${agent.name}", its sessions and stop its sandbox?`)) return;
         withBusy('agent:' + agent.id, async () => {
           await api('/api/v1/agents/' + encodeURIComponent(agent.id), { method: 'DELETE' });
           state.agents = state.agents.filter(a => a.id !== agent.id);
+          state.sessions = state.sessions.filter(s => s.agentId !== agent.id);
+          if (state.activeSessionId && state.activeSession?.agentId === agent.id) {
+            state.activeSessionId = null;
+            state.activeSession = null;
+            navigate('/sessions');
+          }
           toast('Agent deleted');
         }).catch(err => toast(err.message, 'error'));
         return;
       }
-      case 'task-cancel':
-        withBusy('task:' + el.dataset.id, async () => {
-          const updated = await api('/api/v1/tasks/' + encodeURIComponent(el.dataset.id) + '/cancel', { method: 'POST' });
-          if (state.activeTaskId === updated.id) state.activeTask = { ...state.activeTask, ...updated };
-          upsertTaskSummary(updated);
-          toast('Cancellation requested');
+      case 'session-cancel':
+        withBusy('session:' + el.dataset.id, async () => {
+          const updated = await api('/api/v1/sessions/' + encodeURIComponent(el.dataset.id) + '/cancel', { method: 'POST' });
+          if (state.activeSessionId === updated.id) state.activeSession = updated;
+          state.live[updated.id] = { text: '', thinking: '' };
+          upsertSessionSummary(sessionSummary(updated));
+          toast('Session cancelled');
         }).catch(err => toast(err.message, 'error'));
         return;
-      case 'task-delete': {
+      case 'session-delete': {
         const id = el.dataset.id;
-        if (!window.confirm('Delete this task and its transcript?')) return;
-        withBusy('task:' + id, async () => {
-          await api('/api/v1/tasks/' + encodeURIComponent(id), { method: 'DELETE' });
-          state.tasks = state.tasks.filter(t => t.id !== id);
-          if (state.activeTaskId === id) {
-            state.activeTaskId = null;
-            state.activeTask = null;
-            navigate('/tasks');
+        if (!window.confirm('Delete this session and its transcript?')) return;
+        withBusy('session:' + id, async () => {
+          await api('/api/v1/sessions/' + encodeURIComponent(id), { method: 'DELETE' });
+          state.sessions = state.sessions.filter(s => s.id !== id);
+          if (state.activeSessionId === id) {
+            state.activeSessionId = null;
+            state.activeSession = null;
+            navigate('/sessions');
           } else {
             scheduleRender();
           }
-          toast('Task deleted');
+          toast('Session deleted');
         }).catch(err => toast(err.message, 'error'));
         return;
       }
@@ -1488,12 +1528,12 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
     evt.preventDefault();
     if (form.id === 'login-form') {
       handleLoginSubmit(form);
-    } else if (form.id === 'task-form') {
-      handleTaskSubmit(form);
+    } else if (form.id === 'session-form') {
+      handleSessionSubmit(form);
     } else if (form.id === 'agent-form') {
       handleAgentSubmit(form);
-    } else if (form.id === 'steer-form') {
-      handleSteerSubmit(form);
+    } else if (form.id === 'composer-form') {
+      handleComposerSubmit(form, evt.submitter?.dataset.mode || 'auto');
     }
   });
 
@@ -1513,7 +1553,7 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
     const form = evt.target;
     if (!(form instanceof HTMLFormElement)) return;
     evt.preventDefault();
-    if (form.id === 'task-form') handleTaskSubmit(form);
+    if (form.id === 'session-form') handleSessionSubmit(form);
     else if (form.id === 'agent-form') handleAgentSubmit(form);
   });
 
