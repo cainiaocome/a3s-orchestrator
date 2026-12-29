@@ -1,0 +1,1462 @@
+/* a3s cockpit — dependency-free SPA for the a3s orchestrator. */
+(() => {
+  'use strict';
+
+  const ICONS = {
+    dashboard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
+    swarm: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M12 7.5v4m0 0-5 4.5m5-4.5 5 4.5"/></svg>',
+    tasks: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m4 6 1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>',
+    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.09A1.7 1.7 0 0 0 10 3.05V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5-11-6.5Z"/></svg>',
+    stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>',
+    edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>',
+    terminal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6-6-6M12 19h8"/></svg>',
+    chevronLeft: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
+    arrowRight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+    zap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg>',
+    server: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>',
+    key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8m-3 3 3 3m-7 1 2 2"/></svg>',
+    moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8Z"/></svg>',
+    sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+    logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg>',
+    x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+    alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3Z"/><path d="M12 9v5M12 17h.01"/></svg>',
+    message: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg>',
+    brain: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 4A3.5 3.5 0 0 0 6 7.5 3.5 3.5 0 0 0 4.5 14 3.5 3.5 0 0 0 8 18.5 3 3 0 0 0 12 20V4a2 2 0 0 0-2.5 0ZM14.5 4A3.5 3.5 0 0 1 18 7.5a3.5 3.5 0 0 1 1.5 6.5 3.5 3.5 0 0 1-3.5 4.5 3 3 0 0 1-4 1.5V4a2 2 0 0 1 2.5 0Z"/></svg>',
+    tool: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-2.4 2.6-2.6Z"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+    refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.7-3L3 11M4 13a8 8 0 0 0 14.7 3L21 13"/><path d="M3 5v6h6M21 19v-6h-6"/></svg>',
+  };
+
+  const state = {
+    key: localStorage.getItem('a3s-api-key') || '',
+    authed: false,
+    authError: '',
+    route: parseRoute(),
+    agents: [],
+    tasks: [],
+    defaults: {},
+    version: '0.1.0',
+    activeTaskId: null,
+    activeTask: null,
+    taskLoading: false,
+    taskError: '',
+    taskFilter: 'all',
+    live: {},
+    busy: new Set(),
+    modal: null,
+    sse: null,
+    theme: localStorage.getItem('a3s-theme') || 'dark',
+    renderPending: false,
+    stickBottom: false,
+  };
+
+  const root = document.getElementById('root');
+  const modalRoot = document.getElementById('modal-root');
+  const toastRoot = document.getElementById('toast-root');
+
+  function applyTheme() {
+    document.documentElement.classList.toggle('light', state.theme === 'light');
+  }
+
+  function parseRoute() {
+    const path = (location.pathname || '/').replace(/\/+$/, '') || '/';
+    if (path === '/swarm') return { name: 'swarm' };
+    if (path === '/tasks') return { name: 'tasks' };
+    if (path.startsWith('/tasks/')) return { name: 'task', id: decodeURIComponent(path.slice('/tasks/'.length)) };
+    if (path === '/settings') return { name: 'settings' };
+    return { name: 'dashboard' };
+  }
+
+  function esc(value) {
+    return String(value ?? '')
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#39;');
+  }
+
+  function escAttr(value) {
+    return esc(value).replaceAll('\n', ' ');
+  }
+
+  function inlineMd(text) {
+    let s = esc(text);
+    s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>');
+    return s;
+  }
+
+  function mdToHtml(text) {
+    const raw = String(text ?? '');
+    if (!raw.trim()) return '';
+    const parts = raw.split(/```/);
+    return parts.map((part, idx) => {
+      if (idx % 2 === 1) {
+        let code = part;
+        const nl = code.indexOf('\n');
+        if (nl >= 0 && /^[a-zA-Z0-9_+\-]*\s*$/.test(code.slice(0, nl))) code = code.slice(nl + 1);
+        return '<pre><code>' + esc(code.replace(/\n$/, '')) + '</code></pre>';
+      }
+      const lines = part.split(/\r?\n/);
+      let html = '';
+      let list = null;
+      const closeList = () => {
+        if (list) { html += '</' + list + '>'; list = null; }
+      };
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) { closeList(); continue; }
+        const heading = trimmed.match(/^(#{1,3})\s+(.+)$/);
+        if (heading) {
+          closeList();
+          const level = heading[1].length;
+          html += `<h${level}>${inlineMd(heading[2])}</h${level}>`;
+          continue;
+        }
+        if (/^[-*]\s+/.test(trimmed)) {
+          if (list !== 'ul') { closeList(); html += '<ul>'; list = 'ul'; }
+          html += `<li>${inlineMd(trimmed.replace(/^[-*]\s+/, ''))}</li>`;
+          continue;
+        }
+        if (/^\d+[.)]\s+/.test(trimmed)) {
+          if (list !== 'ol') { closeList(); html += '<ol>'; list = 'ol'; }
+          html += `<li>${inlineMd(trimmed.replace(/^\d+[.)]\s+/, ''))}</li>`;
+          continue;
+        }
+        if (/^&gt;\s?/.test(trimmed) || /^>\s?/.test(trimmed)) {
+          closeList();
+          html += `<blockquote>${inlineMd(trimmed.replace(/^>\s?/, ''))}</blockquote>`;
+          continue;
+        }
+        closeList();
+        html += `<p>${inlineMd(trimmed)}</p>`;
+      }
+      closeList();
+      return html;
+    }).join('');
+  }
+
+  function formatNumber(n) {
+    const num = Number(n || 0);
+    if (num >= 1_000_000) return (num / 1_000_000).toFixed(1) + 'M';
+    if (num >= 1_000) return (num / 1_000).toFixed(1) + 'k';
+    return String(num);
+  }
+
+  function formatCost(n) {
+    const num = Number(n || 0);
+    if (!num) return '$0.00';
+    if (num < 0.01) return '$' + num.toFixed(4);
+    return '$' + num.toFixed(2);
+  }
+
+  function timeAgo(value) {
+    if (!value) return '—';
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return '—';
+    const diff = Date.now() - d.getTime();
+    if (diff < 45_000) return 'just now';
+    if (diff < 3_600_000) return Math.round(diff / 60_000) + 'm ago';
+    if (diff < 86_400_000) return Math.round(diff / 3_600_000) + 'h ago';
+    if (diff < 7 * 86_400_000) return Math.round(diff / 86_400_000) + 'd ago';
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+
+  function formatDate(value) {
+    if (!value) return '—';
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function duration(start, end) {
+    if (!start) return '—';
+    const a = new Date(start).getTime();
+    const b = end ? new Date(end).getTime() : Date.now();
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return '—';
+    const sec = Math.max(0, Math.round((b - a) / 1000));
+    if (sec < 60) return sec + 's';
+    if (sec < 3600) return Math.floor(sec / 60) + 'm ' + (sec % 60) + 's';
+    return Math.floor(sec / 3600) + 'h ' + Math.floor((sec % 3600) / 60) + 'm';
+  }
+
+  function initials(name) {
+    const parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return '?';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
+
+  function avatarIndex(id) {
+    let h = 0;
+    for (const ch of String(id || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return h % 6;
+  }
+
+  function avatarHtml(agent, extraClass = '') {
+    const name = agent?.name || 'Agent';
+    const idx = avatarIndex(agent?.id || name);
+    return `<span class="avatar avatar-${idx} ${extraClass}">${esc(initials(name))}</span>`;
+  }
+
+  function statusMeta(status) {
+    switch (status) {
+      case 'running': return { dot: 'success', label: 'running', pulse: true };
+      case 'starting': return { dot: 'pending', label: 'starting', pulse: true };
+      case 'error': return { dot: 'danger', label: 'error', pulse: false };
+      case 'queued': return { dot: 'pending', label: 'queued', pulse: true };
+      case 'completed': return { dot: 'success', label: 'completed', pulse: false };
+      case 'failed': return { dot: 'danger', label: 'failed', pulse: false };
+      case 'cancelled': return { dot: '', label: 'cancelled', pulse: false };
+      default: return { dot: '', label: status || 'stopped', pulse: false };
+    }
+  }
+
+  function agentStatusPill(status) {
+    const m = statusMeta(status);
+    return `<span class="agent-status"><span class="dot ${m.dot} ${m.pulse ? 'is-pulsing' : ''}"></span>${esc(m.label)}</span>`;
+  }
+
+  function taskStatusPill(status) {
+    const m = statusMeta(status);
+    return `<span class="status-pill ${esc(status || '')}"><span class="dot ${m.dot} ${m.pulse ? 'is-pulsing' : ''}"></span>${esc(m.label)}</span>`;
+  }
+
+  function agentById(id) {
+    return state.agents.find(a => a.id === id) || null;
+  }
+
+  function taskById(id) {
+    return state.tasks.find(t => t.id === id) || null;
+  }
+
+  function computeStats() {
+    const stats = {
+      agentsTotal: state.agents.length,
+      agentsRunning: 0,
+      agentsError: 0,
+      tasksTotal: state.tasks.length,
+      tasksQueued: 0,
+      tasksRunning: 0,
+      tasksCompleted: 0,
+      tasksFailed: 0,
+      tasksActive: 0,
+      totalTokens: 0,
+      totalCost: 0,
+    };
+    for (const a of state.agents) {
+      if (a.status === 'running') stats.agentsRunning++;
+      if (a.status === 'error') stats.agentsError++;
+    }
+    for (const t of state.tasks) {
+      if (t.status === 'queued') stats.tasksQueued++;
+      if (t.status === 'running') stats.tasksRunning++;
+      if (t.status === 'completed') stats.tasksCompleted++;
+      if (t.status === 'failed') stats.tasksFailed++;
+      stats.totalTokens += Number(t.usage?.totalTokens || 0);
+      stats.totalCost += Number(t.usage?.cost || 0);
+    }
+    stats.tasksActive = stats.tasksQueued + stats.tasksRunning;
+    return stats;
+  }
+
+  class APIError extends Error {
+    constructor(status, code, message) {
+      super(message);
+      this.status = status;
+      this.code = code;
+    }
+  }
+
+  async function api(path, options = {}) {
+    const op = { ...options, method: options.method || 'GET', headers: { Accept: 'application/json', ...(options.headers || {}) } };
+    if (state.key) op.headers['X-API-Key'] = state.key;
+    if (options.body !== undefined) {
+      op.headers['Content-Type'] = 'application/json';
+      op.body = JSON.stringify(options.body);
+    }
+    let res;
+    try {
+      res = await fetch(path, op);
+    } catch (err) {
+      throw new APIError(0, 'NETWORK_ERROR', 'Cannot reach orchestrator: ' + err.message);
+    }
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (_) { data = null; }
+    if (!res.ok) {
+      throw new APIError(res.status, data?.code || 'REQUEST_FAILED', data?.message || text || `Request failed (${res.status})`);
+    }
+    return data;
+  }
+
+  function toast(message, kind = '') {
+    const el = document.createElement('div');
+    el.className = 'toast ' + kind;
+    el.textContent = message;
+    toastRoot.appendChild(el);
+    setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s'; }, 3200);
+    setTimeout(() => el.remove(), 3600);
+  }
+
+  function openModal(modal) {
+    state.modal = modal;
+    renderModal();
+    const first = modalRoot.querySelector('input, textarea, select');
+    if (first) setTimeout(() => first.focus(), 30);
+  }
+
+  function closeModal() {
+    state.modal = null;
+    modalRoot.innerHTML = '';
+  }
+
+  function renderModal() {
+    if (!state.modal) { modalRoot.innerHTML = ''; return; }
+    const m = state.modal;
+    if (m.type === 'task') {
+      modalRoot.innerHTML = `
+        <div class="modal-backdrop" data-action="modal-backdrop">
+          <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+            <div class="modal-head">
+              <div>
+                <h2 id="modal-title">Launch a task</h2>
+                <p>Dispatch a prompt to a Pi agent inside its OpenSandbox.</p>
+              </div>
+              <button class="btn btn-ghost btn-icon btn-sm close" data-action="close-modal" aria-label="Close">${ICONS.x}</button>
+            </div>
+            <form id="task-form">
+              <div class="modal-body">
+                <div class="form-grid">
+                  <div class="form-field full">
+                    <label for="task-agent">Agent</label>
+                    <select class="select" id="task-agent" name="agentId" required>
+                      ${state.agents.map(a => `<option value="${escAttr(a.id)}" ${a.id === m.agentId ? 'selected' : ''}>${esc(a.name)} — ${esc(a.role)} (${esc(a.status)})</option>`).join('')}
+                    </select>
+                  </div>
+                  <div class="form-field full">
+                    <label for="task-title">Title <span class="hint">optional</span></label>
+                    <input class="input" id="task-title" name="title" placeholder="e.g. Build a CLI to summarize CSV files" autocomplete="off" />
+                  </div>
+                  <div class="form-field full">
+                    <label for="task-prompt">Prompt</label>
+                    <textarea class="textarea" id="task-prompt" name="prompt" rows="6" placeholder="Describe what the agent should build, investigate or fix…" required></textarea>
+                  </div>
+                </div>
+                ${m.error ? `<div class="form-error">${esc(m.error)}</div>` : ''}
+              </div>
+              <div class="modal-foot">
+                <button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>
+                <button type="submit" class="btn btn-primary" ${m.busy ? 'disabled' : ''}>${m.busy ? '<span class="spinner"></span>Launching…' : `${ICONS.play} Start task`}</button>
+              </div>
+            </form>
+          </div>
+        </div>`;
+      return;
+    }
+    if (m.type === 'agent') {
+      const editing = m.agentId ? agentById(m.agentId) : null;
+      const d = state.defaults || {};
+      const a = editing || {};
+      const limits = a.resourceLimits || {};
+      modalRoot.innerHTML = `
+        <div class="modal-backdrop" data-action="modal-backdrop">
+          <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+            <div class="modal-head">
+              <div>
+                <h2 id="modal-title">${editing ? 'Configure agent' : 'Add an agent'}</h2>
+                <p>${editing ? 'Changes apply to new tasks; provider and model are sent to Pi on every run.' : 'Create a Pi worker with its own sandbox, model and role.'}</p>
+              </div>
+              <button class="btn btn-ghost btn-icon btn-sm close" data-action="close-modal" aria-label="Close">${ICONS.x}</button>
+            </div>
+            <form id="agent-form">
+              <div class="modal-body">
+                <div class="form-grid">
+                  <div class="form-field">
+                    <label for="agent-name">Name</label>
+                    <input class="input" id="agent-name" name="name" value="${escAttr(a.name || '')}" placeholder="Atlas" required autocomplete="off" />
+                  </div>
+                  <div class="form-field">
+                    <label for="agent-role">Role</label>
+                    <input class="input" id="agent-role" name="role" value="${escAttr(a.role || 'Builder')}" placeholder="Builder" autocomplete="off" />
+                  </div>
+                  <div class="form-field full">
+                    <label for="agent-desc">Description</label>
+                    <input class="input" id="agent-desc" name="description" value="${escAttr(a.description || '')}" placeholder="What this agent is best at" autocomplete="off" />
+                  </div>
+                  <div class="form-field">
+                    <label for="agent-provider">Provider</label>
+                    <input class="input" id="agent-provider" name="provider" list="provider-list" value="${escAttr(a.provider || d.provider || 'vercel-ai-gateway')}" autocomplete="off" required />
+                    <datalist id="provider-list">
+                      <option value="vercel-ai-gateway"></option>
+                      <option value="ollama-cloud"></option>
+                      <option value="openai"></option>
+                      <option value="anthropic"></option>
+                      <option value="openrouter"></option>
+                      <option value="deepseek"></option>
+                      <option value="google"></option>
+                      <option value="coralbricks"></option>
+                    </datalist>
+                  </div>
+                  <div class="form-field">
+                    <label for="agent-model">Model</label>
+                    <input class="input" id="agent-model" name="model" value="${escAttr(a.model || d.model || '')}" placeholder="provider/model" autocomplete="off" required />
+                  </div>
+                  <div class="form-field">
+                    <label for="agent-key">API key ${editing && editing.hasApiKey ? '<span class="hint">saved</span>' : '<span class="hint">optional</span>'}</label>
+                    <input class="input" id="agent-key" name="apiKey" type="password" placeholder="${editing && editing.hasApiKey ? '•••••••• leave blank to keep' : 'Paste provider API key'}" autocomplete="new-password" />
+                  </div>
+                  <div class="form-field">
+                    <label for="agent-key-env">Key env var <span class="hint">auto</span></label>
+                    <input class="input" id="agent-key-env" name="apiKeyEnv" value="${escAttr(a.apiKeyEnv || '')}" placeholder="${escAttr(d.apiKeyEnv || 'AI_GATEWAY_API_KEY')}" autocomplete="off" />
+                  </div>
+                  ${editing && editing.hasApiKey ? `<div class="form-field full"><label class="checkbox-row"><input type="checkbox" name="clearApiKey" /> Clear stored API key</label></div>` : ''}
+                  <div class="form-field">
+                    <label for="agent-base-url">Base URL <span class="hint">optional</span></label>
+                    <input class="input" id="agent-base-url" name="baseUrl" value="${escAttr(a.baseUrl || '')}" placeholder="https://gateway.example/v1" autocomplete="off" />
+                  </div>
+                  <div class="form-field">
+                    <label for="agent-thinking">Thinking</label>
+                    <select class="select" id="agent-thinking" name="thinking">
+                      ${['', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map(v => `<option value="${v}" ${String(a.thinking || '') === v ? 'selected' : ''}>${v || 'default'}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label for="agent-cpu">CPU limit</label>
+                    <input class="input" id="agent-cpu" name="cpu" value="${escAttr(limits.cpu || d.cpu || '1')}" placeholder="1" autocomplete="off" />
+                  </div>
+                  <div class="form-field">
+                    <label for="agent-memory">Memory limit</label>
+                    <input class="input" id="agent-memory" name="memory" value="${escAttr(limits.memory || d.memory || '1Gi')}" placeholder="1Gi" autocomplete="off" />
+                  </div>
+                  <div class="form-field full">
+                    <label for="agent-image">Sandbox image <span class="hint">default ${esc(d.image || 'ghcr.io/cainiaocome/a3s-agent/adam:latest')}</span></label>
+                    <input class="input mono" id="agent-image" name="image" value="${escAttr(a.image || d.image || 'ghcr.io/cainiaocome/a3s-agent/adam:latest')}" autocomplete="off" />
+                  </div>
+                  <div class="form-field full">
+                    <label for="agent-system">System prompt / role instructions</label>
+                    <textarea class="textarea" id="agent-system" name="systemPrompt" rows="4" placeholder="You are …">${esc(a.systemPrompt || '')}</textarea>
+                  </div>
+                </div>
+                ${m.error ? `<div class="form-error">${esc(m.error)}</div>` : ''}
+              </div>
+              <div class="modal-foot">
+                <button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>
+                <button type="submit" class="btn btn-primary" ${m.busy ? 'disabled' : ''}>${m.busy ? '<span class="spinner"></span>Saving…' : (editing ? 'Save changes' : 'Create agent')}</button>
+              </div>
+            </form>
+          </div>
+        </div>`;
+    }
+  }
+
+  function brandMarkSvg() {
+    return `<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="bmg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a8f372"/><stop offset="0.55" stop-color="#8f86e8"/><stop offset="1" stop-color="#6457e8"/></linearGradient></defs><path d="M32 10 53 22v20L32 54 11 42V22L32 10Z" fill="none" stroke="url(#bmg)" stroke-width="3.5"/><circle cx="32" cy="23" r="4.5" fill="url(#bmg)"/><circle cx="21" cy="39" r="4.5" fill="url(#bmg)"/><circle cx="43" cy="39" r="4.5" fill="url(#bmg)"/><path d="M32 27v6m0 0-8 3m8-3 8 3" stroke="url(#bmg)" stroke-width="2.5" stroke-linecap="round"/></svg>`;
+  }
+
+  function renderLogin() {
+    applyTheme();
+    const err = state.authError ? `<div class="form-error">${esc(state.authError)}</div>` : '';
+    root.innerHTML = `
+      <div class="login-shell">
+        <div class="login-card">
+          <div class="login-brand">
+            <span class="brand-mark">${brandMarkSvg()}</span>
+            <div>
+              <div class="brand-name">a3s</div>
+              <div class="brand-sub">agent-k3s control plane</div>
+            </div>
+          </div>
+          <h1>Connect to your swarm</h1>
+          <p>Enter the orchestrator API key to open the control plane. It is stored only in this browser.</p>
+          <form id="login-form">
+            <div class="form-field">
+              <label for="login-key">API key</label>
+              <input class="input" id="login-key" name="apiKey" type="password" placeholder="A3S_API_KEY" autocomplete="current-password" required />
+            </div>
+            ${err}
+            <button class="btn btn-primary" type="submit">${ICONS.key} Unlock cockpit</button>
+          </form>
+          <div class="login-note">The key is configured as <span class="mono">A3S_API_KEY</span> in <span class="mono">env/dev.env</span>. API clients can send it as <span class="mono">X-API-Key</span> or <span class="mono">Authorization: Bearer</span>.</div>
+        </div>
+      </div>`;
+  }
+
+  function sidebarHTML() {
+    const stats = computeStats();
+    const route = state.route;
+    const navItem = (target, label, icon, count) => {
+      const active = route.name === target || (target === 'tasks' && route.name === 'task');
+      return `<a class="nav-item ${active ? 'active' : ''}" data-link href="${target === 'dashboard' ? '/' : '/' + target}">
+        <span class="nav-icon">${icons(icon)}</span><span>${label}</span>
+        ${count !== undefined && count !== null ? `<span class="nav-count">${esc(count)}</span>` : ''}
+      </a>`;
+    };
+    function icons(name) { return ICONS[name] || ''; }
+    return `
+      <aside class="sidebar">
+        <div class="sidebar-brand">
+          <span class="brand-mark">${brandMarkSvg()}</span>
+          <div>
+            <div class="brand-name">a3s</div>
+            <div class="brand-sub">agent-k3s</div>
+          </div>
+        </div>
+        <div class="sidebar-scroll">
+          <div class="nav-group-label">Workspace</div>
+          ${navItem('dashboard', 'Dashboard', 'dashboard')}
+          ${navItem('swarm', 'Swarm', 'swarm', state.agents.length)}
+          ${navItem('tasks', 'Tasks', 'tasks', stats.tasksActive || state.tasks.length)}
+          ${navItem('settings', 'Settings', 'settings')}
+          <div class="nav-group-label">Your swarm</div>
+          <div class="swarm-list">
+            ${state.agents.map(a => {
+              const m = statusMeta(a.status);
+              return `<a class="swarm-item" data-link href="/swarm">
+                <span class="dot ${m.dot} ${m.pulse ? 'is-pulsing' : ''}"></span>
+                <span class="name">${esc(a.name)}</span>
+                <span class="meta">${esc(a.role)}</span>
+              </a>`;
+            }).join('') || '<div class="soft" style="padding:6px 10px;font-size:11px">No agents yet</div>'}
+          </div>
+          <button class="add-agent-btn" data-action="new-agent">${ICONS.plus} Add agent</button>
+        </div>
+        <div class="sidebar-footer">
+          <div class="health-row">
+            <span class="dot success"></span><span>Sandbox online</span>
+            <span class="version">v${esc(state.version)}</span>
+          </div>
+          <div class="sidebar-footer-actions">
+            <button class="btn btn-outline btn-sm" style="flex:1" data-action="theme-toggle">${state.theme === 'light' ? ICONS.moon : ICONS.sun} ${state.theme === 'light' ? 'Dark' : 'Light'}</button>
+            <button class="btn btn-ghost btn-sm btn-icon" data-action="logout" title="Lock cockpit" aria-label="Lock cockpit">${ICONS.logout}</button>
+          </div>
+        </div>
+      </aside>`;
+  }
+
+  function topbarHTML() {
+    let title = 'Command center';
+    let subtitle = 'Orchestrate Pi agents running in isolated OpenSandbox environments.';
+    if (state.route.name === 'swarm') { title = 'Swarm'; subtitle = 'Configure, start and stop your agent workers.'; }
+    if (state.route.name === 'tasks') { title = 'Tasks'; subtitle = 'Every prompt dispatched to the swarm.'; }
+    if (state.route.name === 'task') { title = 'Task'; subtitle = 'Live transcript, tool calls and token usage.'; }
+    if (state.route.name === 'settings') { title = 'Settings'; subtitle = 'Connection, defaults and API reference.'; }
+    const newTaskDisabled = state.agents.length === 0 ? 'disabled' : '';
+    return `
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1>${esc(title)}</h1>
+          <p>${esc(subtitle)}</p>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-outline btn-sm btn-icon" data-action="refresh" title="Refresh" aria-label="Refresh">${ICONS.refresh}</button>
+          <button class="btn btn-primary" data-action="new-task" ${newTaskDisabled}>${ICONS.plus} New task</button>
+        </div>
+      </header>`;
+  }
+
+  function agentCardHTML(agent, detailed = false) {
+    const limits = agent.resourceLimits || {};
+    const busyStart = state.busy.has('agent:' + agent.id);
+    const running = agent.status === 'running' || agent.status === 'starting';
+    return `
+      <div class="agent-card">
+        <div class="agent-card-top">
+          ${avatarHtml(agent)}
+          <div class="name-row">
+            <h3>${esc(agent.name)}</h3>
+            <div class="role">${esc(agent.role || 'Agent')}</div>
+          </div>
+          ${agentStatusPill(agent.status)}
+        </div>
+        <p class="desc">${esc(agent.description || 'No description yet. Configure this agent to give it a role.')}</p>
+        <div class="agent-model">${ICONS.zap} <span>${esc(agent.provider)} / ${esc(agent.model)}</span></div>
+        ${detailed ? `
+          <div class="kv-list" style="gap:6px">
+            <div class="kv-row"><span class="k">Sandbox</span><span class="v mono">${esc(agent.sandboxId || 'not started')}</span></div>
+            <div class="kv-row"><span class="k">Limits</span><span class="v mono">${esc(limits.cpu || '1')} CPU · ${esc(limits.memory || '1Gi')} RAM</span></div>
+            <div class="kv-row"><span class="k">Last active</span><span class="v">${esc(timeAgo(agent.lastActiveAt))}</span></div>
+          </div>` : ''}
+        ${agent.lastError ? `<div class="form-error" style="margin-top:0">${esc(agent.lastError)}</div>` : ''}
+        <div class="agent-card-footer">
+          <button class="btn btn-outline btn-sm" data-action="agent-task" data-id="${escAttr(agent.id)}">${ICONS.play} Run task</button>
+          ${running
+            ? `<button class="btn btn-outline btn-sm" data-action="agent-stop" data-id="${escAttr(agent.id)}" ${busyStart ? 'disabled' : ''}>${busyStart ? '<span class="spinner"></span>' : ICONS.stop} Stop</button>`
+            : `<button class="btn btn-outline btn-sm" data-action="agent-start" data-id="${escAttr(agent.id)}" ${busyStart ? 'disabled' : ''}>${busyStart ? '<span class="spinner"></span>' : ICONS.play} Start</button>`}
+          <span class="spacer"></span>
+          <button class="btn btn-ghost btn-sm btn-icon" data-action="agent-edit" data-id="${escAttr(agent.id)}" title="Configure" aria-label="Configure">${ICONS.edit}</button>
+          <button class="btn btn-danger-ghost btn-sm btn-icon" data-action="agent-delete" data-id="${escAttr(agent.id)}" title="Delete" aria-label="Delete">${ICONS.trash}</button>
+        </div>
+      </div>`;
+  }
+
+  function taskRowHTML(task) {
+    const agent = agentById(task.agentId);
+    const agentName = task.agentName || agent?.name || 'Unknown';
+    return `
+      <tr class="clickable" data-action="open-task" data-id="${escAttr(task.id)}">
+        <td class="task-title-cell">
+          <div class="title">${esc(task.title || 'Untitled task')}</div>
+          <div class="sub">${esc(task.id)}</div>
+        </td>
+        <td><span class="agent-mini">${agent ? avatarHtml(agent) : `<span class="avatar avatar-0">${esc(initials(agentName))}</span>`}<span>${esc(agentName)}</span></span></td>
+        <td>${taskStatusPill(task.status)}</td>
+        <td class="muted">${esc(timeAgo(task.createdAt))}</td>
+        <td class="muted">${esc(duration(task.startedAt || task.createdAt, task.finishedAt))}</td>
+        <td class="muted">${task.usage?.totalTokens ? formatNumber(task.usage.totalTokens) : '—'}</td>
+      </tr>`;
+  }
+
+  function recentTasksHTML(tasks, limit = 5) {
+    if (!tasks.length) {
+      return `<div class="empty-state"><div class="icon">${ICONS.tasks}</div><h3>No tasks yet</h3><p>Launch a task and it will show up here with its live transcript.</p><button class="btn btn-primary btn-sm" data-action="new-task">${ICONS.plus} Start a task</button></div>`;
+    }
+    return `<div class="table-wrap"><table>
+      <thead><tr><th>Task</th><th>Agent</th><th>Status</th><th>Created</th></tr></thead>
+      <tbody>${tasks.slice(0, limit).map(t => {
+        const agent = agentById(t.agentId);
+        const agentName = t.agentName || agent?.name || 'Unknown';
+        return `<tr class="clickable" data-action="open-task" data-id="${escAttr(t.id)}">
+          <td class="task-title-cell"><div class="title">${esc(t.title || 'Untitled task')}</div><div class="sub">${esc(timeAgo(t.createdAt))}</div></td>
+          <td><span class="agent-mini">${agent ? avatarHtml(agent) : `<span class="avatar avatar-0">${esc(initials(agentName))}</span>`}<span>${esc(agentName)}</span></span></td>
+          <td>${taskStatusPill(t.status)}</td>
+          <td class="muted">${esc(duration(t.startedAt || t.createdAt, t.finishedAt))}</td>
+        </tr>`;
+      }).join('')}</tbody>
+    </table></div>`;
+  }
+
+  function dashboardHTML() {
+    const stats = computeStats();
+    const d = state.defaults || {};
+    const recent = state.tasks.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    return `
+      <div class="hero">
+        <div class="hero-badges">
+          <span class="chip violet">${ICONS.swarm} OpenSandbox runtime</span>
+          <span class="chip success"><span class="dot success"></span>${stats.agentsRunning} agent${stats.agentsRunning === 1 ? '' : 's'} online</span>
+          <span class="chip">${esc(d.provider || 'vercel-ai-gateway')} / ${esc(d.model || 'model')}</span>
+        </div>
+        <h2>A swarm for your next idea.</h2>
+        <p>Each agent runs Pi inside its own isolated OpenSandbox container. Configure the swarm, dispatch tasks, and watch every thought, tool call and token stream back live.</p>
+        <div class="hero-actions">
+          <button class="btn btn-primary" data-action="new-task" ${state.agents.length === 0 ? 'disabled' : ''}>${ICONS.play} Launch a task</button>
+          <button class="btn btn-outline" data-action="new-agent">${ICONS.plus} Add an agent</button>
+          <a class="btn btn-ghost" data-link href="/swarm">View swarm ${ICONS.arrowRight}</a>
+        </div>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-label">Agents online</div>
+          <div class="stat-value">${stats.agentsRunning}<span style="font-size:16px;color:var(--soft-foreground);font-weight:500"> / ${stats.agentsTotal}</span></div>
+          <div class="stat-sub"><span class="dot success"></span>${stats.agentsError ? `${stats.agentsError} need attention` : 'Sandboxes healthy'}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Active tasks</div>
+          <div class="stat-value">${stats.tasksActive}</div>
+          <div class="stat-sub"><span class="dot pending"></span>${stats.tasksRunning} running · ${stats.tasksQueued} queued</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Completed</div>
+          <div class="stat-value">${stats.tasksCompleted}</div>
+          <div class="stat-sub"><span class="dot ${stats.tasksFailed ? 'danger' : ''}"></span>${stats.tasksFailed} failed · ${stats.tasksTotal} total</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Tokens used</div>
+          <div class="stat-value">${formatNumber(stats.totalTokens)}</div>
+          <div class="stat-sub"><span class="dot violet"></span>${esc(formatCost(stats.totalCost))} reported</div>
+        </div>
+      </div>
+      <div class="dashboard-grid">
+        <section>
+          <div class="section-head">
+            <div><h2>Swarm</h2><p>Your Pi workers and their sandbox state.</p></div>
+            <span class="spacer"></span>
+            <a class="btn btn-ghost btn-sm" data-link href="/swarm">Manage swarm ${ICONS.arrowRight}</a>
+          </div>
+          ${state.agents.length ? `<div class="agent-grid">${state.agents.map(a => agentCardHTML(a, false)).join('')}</div>` : `
+            <div class="card"><div class="empty-state"><div class="icon">${ICONS.swarm}</div><h3>Build your swarm</h3><p>Add a Pi agent with its own provider, model and sandbox configuration.</p><button class="btn btn-primary btn-sm" data-action="new-agent">${ICONS.plus} Add agent</button></div></div>`}
+        </section>
+        <aside style="display:flex;flex-direction:column;gap:16px">
+          <section class="card">
+            <div class="card-header"><div><h2>Recent activity</h2><div class="sub">Latest tasks across the swarm</div></div><span class="spacer"></span><a class="btn btn-ghost btn-sm" data-link href="/tasks">All tasks</a></div>
+            <div class="card-body" style="padding:10px 12px 12px">${recentTasksHTML(recent, 6)}</div>
+          </section>
+          <section class="card">
+            <div class="card-header"><div><h2>Runtime</h2><div class="sub">Managed by the orchestrator</div></div></div>
+            <div class="card-body">
+              <div class="kv-list">
+                <div class="kv-row"><span class="k">Sandbox</span><span class="v mono">OpenSandbox Docker</span></div>
+                <div class="kv-row"><span class="k">Agent image</span><span class="v mono">${esc(d.image || 'ghcr.io/cainiaocome/a3s-agent/adam:latest')}</span></div>
+                <div class="kv-row"><span class="k">Default model</span><span class="v mono">${esc(d.model || '—')}</span></div>
+                <div class="kv-row"><span class="k">Parallel cap</span><span class="v">${esc(d.maxParallel || 4)} tasks</span></div>
+              </div>
+            </div>
+          </section>
+        </aside>
+      </div>`;
+  }
+
+  function swarmHTML() {
+    return `
+      <div class="section-head">
+        <div><h2>Agents</h2><p>${state.agents.length} worker${state.agents.length === 1 ? '' : 's'} configured. Each runs Pi in its own sandbox.</p></div>
+        <span class="spacer"></span>
+        <button class="btn btn-primary" data-action="new-agent">${ICONS.plus} Add agent</button>
+      </div>
+      ${state.agents.length ? `<div class="agent-grid">${state.agents.map(a => agentCardHTML(a, true)).join('')}</div>` : `
+        <div class="card"><div class="empty-state"><div class="icon">${ICONS.swarm}</div><h3>No agents configured</h3><p>Create your first Pi agent to start dispatching tasks inside OpenSandbox.</p><button class="btn btn-primary btn-sm" data-action="new-agent">${ICONS.plus} Add agent</button></div></div>`}`;
+  }
+
+  function tasksHTML() {
+    const filters = [
+      ['all', 'All'], ['running', 'Running'], ['queued', 'Queued'], ['completed', 'Completed'], ['failed', 'Failed'], ['cancelled', 'Cancelled'],
+    ];
+    const counts = {};
+    for (const t of state.tasks) counts[t.status] = (counts[t.status] || 0) + 1;
+    const filtered = state.taskFilter === 'all' ? state.tasks : state.tasks.filter(t => t.status === state.taskFilter);
+    const sorted = filtered.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    return `
+      <div class="section-head">
+        <div><h2>Task queue</h2><p>Tasks are queued per agent and streamed live while they run.</p></div>
+        <span class="spacer"></span>
+        <button class="btn btn-primary" data-action="new-task" ${state.agents.length === 0 ? 'disabled' : ''}>${ICONS.plus} New task</button>
+      </div>
+      <div class="filter-row">
+        ${filters.map(([key, label]) => `<button class="filter-btn ${state.taskFilter === key ? 'active' : ''}" data-action="filter-tasks" data-filter="${key}">${label}${key !== 'all' ? ` <span class="count">${counts[key] || 0}</span>` : ` <span class="count">${state.tasks.length}</span>`}</button>`).join('')}
+      </div>
+      <div class="card">
+        ${sorted.length ? `<div class="table-wrap"><table>
+          <thead><tr><th>Task</th><th>Agent</th><th>Status</th><th>Created</th><th>Duration</th><th>Tokens</th></tr></thead>
+          <tbody>${sorted.map(taskRowHTML).join('')}</tbody>
+        </table></div>` : `<div class="empty-state"><div class="icon">${ICONS.tasks}</div><h3>${state.tasks.length ? 'No tasks in this view' : 'No tasks yet'}</h3><p>${state.tasks.length ? 'Try another filter or dispatch a new task.' : 'Pick an agent, write a prompt, and watch the sandbox do the work.'}</p>${state.agents.length ? `<button class="btn btn-primary btn-sm" data-action="new-task">${ICONS.plus} Start a task</button>` : ''}</div>`}
+      </div>`;
+  }
+
+  function timelineItems(events) {
+    const items = [];
+    const toolMap = new Map();
+    for (const ev of events || []) {
+      if (ev.type === 'tool_start') {
+        const item = { type: 'tool', toolName: ev.toolName || 'tool', toolId: ev.toolCallId || '', args: ev.args, result: undefined, isError: false, durationMs: undefined };
+        items.push(item);
+        if (ev.toolCallId) toolMap.set(ev.toolCallId, item);
+      } else if (ev.type === 'tool_result') {
+        const item = ev.toolCallId ? toolMap.get(ev.toolCallId) : null;
+        if (item) {
+          item.result = ev.result || '';
+          item.isError = !!ev.isError;
+          item.durationMs = ev.durationMs;
+        } else {
+          items.push({ type: 'tool', toolName: ev.toolName || 'tool', toolId: ev.toolCallId || '', args: undefined, result: ev.result || '', isError: !!ev.isError, durationMs: ev.durationMs });
+        }
+      } else {
+        items.push(ev);
+      }
+    }
+    return items;
+  }
+
+  function prettyArgs(args) {
+    if (args === undefined || args === null) return '';
+    if (typeof args === 'string') return args;
+    try { return JSON.stringify(args, null, 2); } catch (_) { return String(args); }
+  }
+
+  function renderToolCard(item) {
+    const failed = !!item.isError;
+    const dur = item.durationMs !== undefined && item.durationMs !== null ? `${item.durationMs}ms` : '';
+    return `
+      <div class="tool-card ${failed ? 'error' : ''}">
+        <div class="tool-card-head">
+          <span class="tool-icon">${ICONS.tool}</span>
+          <span class="tool-name">${esc(item.toolName || 'tool')}</span>
+          ${failed ? '<span class="chip" style="color:#fca5a5;border-color:rgba(239,68,68,.3)">error</span>' : ''}
+          <span class="duration">${esc(dur)}</span>
+        </div>
+        <div class="tool-card-body">
+          ${item.args !== undefined && item.args !== null ? `<div><div class="tool-section-label">Input</div><pre class="tool-code">${esc(prettyArgs(item.args))}</pre></div>` : ''}
+          ${item.result !== undefined && item.result !== null && item.result !== '' ? `<div><div class="tool-section-label">${failed ? 'Error' : 'Output'}</div><pre class="tool-code">${esc(item.result)}</pre></div>` : ''}
+        </div>
+      </div>`;
+  }
+
+  function renderTimeline(task, agent) {
+    const items = timelineItems(task.events || []);
+    const parts = [];
+    parts.push(`
+      <div class="prompt-bubble">
+        <div class="bubble-label">${ICONS.message} You · ${esc(formatDate(task.createdAt))}</div>
+        <div class="bubble-text">${esc(task.prompt)}</div>
+      </div>`);
+    for (const item of items) {
+      if (item.type === 'tool') {
+        parts.push(renderToolCard(item));
+      } else if (item.type === 'assistant') {
+        parts.push(`
+          <div class="assistant-bubble">
+            <div class="bubble-label">${avatarHtml(agent || { name: task.agentName || 'Agent', id: task.agentId })} ${esc(agent?.name || task.agentName || 'Agent')}</div>
+            <div class="bubble-text markdown">${mdToHtml(item.text || '')}</div>
+          </div>`);
+      } else if (item.type === 'thinking') {
+        if (!item.text) continue;
+        parts.push(`
+          <details class="thinking-block">
+            <summary>${ICONS.brain} Thinking</summary>
+            <div class="bubble-text">${esc(item.text)}</div>
+          </details>`);
+      } else if (item.type === 'status') {
+        parts.push(`<div class="status-line">${esc(item.text)}</div>`);
+      } else if (item.type === 'log') {
+        parts.push(`<div class="log-line">${esc(item.text)}</div>`);
+      } else if (item.type === 'error') {
+        parts.push(`<div class="error-card">${esc(item.text || 'Agent error')}</div>`);
+      } else if (item.type === 'complete') {
+        parts.push(`<div class="status-line">${ICONS.check} ${esc(item.text || 'Task completed')}</div>`);
+      }
+    }
+    const live = state.live[task.id] || {};
+    if (task.status === 'running') {
+      if (live.text) {
+        parts.push(`
+          <div class="assistant-bubble">
+            <div class="bubble-label">${avatarHtml(agent || { name: task.agentName || 'Agent', id: task.agentId })} ${esc(agent?.name || task.agentName || 'Agent')}</div>
+            <div class="bubble-text markdown">${mdToHtml(live.text)}<span class="live-cursor"></span></div>
+          </div>`);
+      } else if (live.thinking) {
+        parts.push(`
+          <details class="thinking-block" open>
+            <summary>${ICONS.brain} Thinking…</summary>
+            <div class="bubble-text">${esc(live.thinking)}</div>
+          </details>`);
+      } else if (!items.some(i => i.type === 'tool' && i.result === undefined)) {
+        parts.push(`<div class="status-line"><span class="spinner"></span> Agent is working…</div>`);
+      }
+    }
+    return parts.join('');
+  }
+
+  function taskDetailHTML() {
+    if (state.taskLoading) {
+      return `<div class="card"><div class="empty-state"><span class="spinner"></span><h3 style="margin-top:10px">Loading task…</h3></div></div>`;
+    }
+    if (state.taskError) {
+      return `<div class="card"><div class="empty-state"><div class="icon">${ICONS.alert}</div><h3>Could not load task</h3><p>${esc(state.taskError)}</p><a class="btn btn-outline btn-sm" data-link href="/tasks">${ICONS.chevronLeft} Back to tasks</a></div></div>`;
+    }
+    const task = state.activeTask;
+    if (!task) {
+      return `<div class="card"><div class="empty-state"><div class="icon">${ICONS.tasks}</div><h3>Task not found</h3><p>It may have been deleted.</p><a class="btn btn-outline btn-sm" data-link href="/tasks">${ICONS.chevronLeft} Back to tasks</a></div></div>`;
+    }
+    const agent = agentById(task.agentId);
+    const active = task.status === 'running' || task.status === 'queued';
+    const usage = task.usage || {};
+    const s = statusMeta(task.status);
+    return `
+      <div style="margin-bottom:12px"><a class="btn btn-ghost btn-sm" data-link href="/tasks" style="padding-left:0">${ICONS.chevronLeft} All tasks</a></div>
+      <div class="task-detail-head">
+        <div>
+          <h2>${esc(task.title || 'Untitled task')}</h2>
+          <div class="meta">
+            ${taskStatusPill(task.status)}
+            <span class="agent-mini">${agent ? avatarHtml(agent) : `<span class="avatar avatar-0">${esc(initials(task.agentName || 'Agent'))}</span>`}<span>${esc(agent?.name || task.agentName || 'Unknown agent')}</span></span>
+            <span>${esc(formatDate(task.createdAt))}</span>
+            <span>${esc(duration(task.startedAt || task.createdAt, task.finishedAt))}</span>
+          </div>
+        </div>
+        <div class="actions">
+          ${active ? `<button class="btn btn-outline btn-sm" data-action="task-cancel" data-id="${escAttr(task.id)}">${ICONS.stop} Cancel</button>` : ''}
+          <button class="btn btn-danger-ghost btn-sm" data-action="task-delete" data-id="${escAttr(task.id)}">${ICONS.trash} Delete</button>
+        </div>
+      </div>
+      <div class="task-layout">
+        <section class="card transcript" id="transcript">
+          ${renderTimeline(task, agent)}
+        </section>
+        <aside class="task-side">
+          <section class="card">
+            <div class="card-header"><div><h2>Run details</h2><div class="sub">${esc(task.id)}</div></div></div>
+            <div class="card-body">
+              <div class="kv-list">
+                <div class="kv-row"><span class="k">Agent</span><span class="v">${esc(agent?.name || task.agentName || '—')}</span></div>
+                <div class="kv-row"><span class="k">Model</span><span class="v mono">${esc(agent ? agent.provider + ' / ' + agent.model : '—')}</span></div>
+                <div class="kv-row"><span class="k">Status</span><span class="v">${esc(s.label)}</span></div>
+                <div class="kv-row"><span class="k">Sandbox</span><span class="v mono">${esc(task.sandboxId || '—')}</span></div>
+                <div class="kv-row"><span class="k">Started</span><span class="v">${esc(formatDate(task.startedAt))}</span></div>
+                <div class="kv-row"><span class="k">Finished</span><span class="v">${esc(formatDate(task.finishedAt))}</span></div>
+                <div class="kv-row"><span class="k">Exit code</span><span class="v mono">${task.exitCode === undefined || task.exitCode === null ? '—' : esc(task.exitCode)}</span></div>
+              </div>
+            </div>
+          </section>
+          <section class="card">
+            <div class="card-header"><div><h2>Usage</h2><div class="sub">Reported by Pi</div></div></div>
+            <div class="card-body">
+              <div class="kv-list">
+                <div class="kv-row"><span class="k">Input</span><span class="v mono">${formatNumber(usage.input || 0)}</span></div>
+                <div class="kv-row"><span class="k">Output</span><span class="v mono">${formatNumber(usage.output || 0)}</span></div>
+                <div class="kv-row"><span class="k">Cache</span><span class="v mono">${formatNumber((usage.cacheRead || 0) + (usage.cacheWrite || 0))}</span></div>
+                <div class="kv-row"><span class="k">Total</span><span class="v mono">${formatNumber(usage.totalTokens || 0)} tokens</span></div>
+                <div class="kv-row"><span class="k">Cost</span><span class="v mono">${esc(formatCost(usage.cost || 0))}</span></div>
+              </div>
+            </div>
+          </section>
+          ${task.error ? `<div class="form-error" style="margin-top:0">${esc(task.error)}</div>` : ''}
+        </aside>
+      </div>`;
+  }
+
+  function settingsHTML() {
+    const origin = location.origin;
+    const d = state.defaults || {};
+    const curlSnippet = `# Create an agent
+curl -X POST '${origin}/api/v1/agents' \\
+  -H 'X-API-Key: $A3S_API_KEY' \\
+  -H 'Content-Type: application/json' \\
+  -d '{"name":"Atlas","role":"Builder","provider":"vercel-ai-gateway","model":"deepseek/deepseek-v4.1-flash-1214","apiKey":"$PROVIDER_API_KEY"}'
+
+# Configure an existing agent
+curl -X PATCH '${origin}/api/v1/agents/<agent-id>' \\
+  -H 'X-API-Key: $A3S_API_KEY' \\
+  -H 'Content-Type: application/json' \\
+  -d '{"model":"deepseek/deepseek-v4.1-flash-1214","systemPrompt":"You are a careful builder."}'
+
+# Start its sandbox
+curl -X POST '${origin}/api/v1/agents/<agent-id>/start' \\
+  -H 'X-API-Key: $A3S_API_KEY'
+
+# Dispatch a task
+curl -X POST '${origin}/api/v1/tasks' \\
+  -H 'X-API-Key: $A3S_API_KEY' \\
+  -H 'Content-Type: application/json' \\
+  -d '{"agentId":"<agent-id>","prompt":"Create hello.py and run it."}'
+
+# Watch live task events (SSE)
+curl -N '${origin}/api/v1/events?api_key=$A3S_API_KEY'`;
+    return `
+      <div class="settings-grid">
+        <section class="card">
+          <div class="card-header"><div><h2>Connection</h2><div class="sub">How this control plane reaches OpenSandbox</div></div></div>
+          <div class="card-body"><div class="kv-list">
+            <div class="kv-row"><span class="k">API origin</span><span class="v mono">${esc(origin)}</span></div>
+            <div class="kv-row"><span class="k">Sandbox API</span><span class="v mono">opensandbox-server:8080</span></div>
+            <div class="kv-row"><span class="k">Agent image</span><span class="v mono">${esc(d.image || 'ghcr.io/cainiaocome/a3s-agent/adam:latest')}</span></div>
+            <div class="kv-row"><span class="k">Default model</span><span class="v mono">${esc(d.provider || '')} / ${esc(d.model || '')}</span></div>
+            <div class="kv-row"><span class="k">Parallel cap</span><span class="v">${esc(d.maxParallel || 4)} tasks</span></div>
+            <div class="kv-row"><span class="k">Orchestrator</span><span class="v mono">v${esc(state.version)}</span></div>
+          </div></div>
+        </section>
+        <section class="card">
+          <div class="card-header"><div><h2>Appearance</h2><div class="sub">Cockpit theme</div></div></div>
+          <div class="card-body">
+            <div class="toggle-row">
+              <div class="text"><strong>Light theme</strong><span>Switch between the dark cockpit and a bright workspace.</span></div>
+              <button class="switch ${state.theme === 'light' ? 'on' : ''}" data-action="theme-toggle" aria-label="Toggle theme"></button>
+            </div>
+            <div class="toggle-row" style="border-top:1px solid var(--border);margin-top:8px;padding-top:13px">
+              <div class="text"><strong>Session</strong><span>API key is stored in localStorage for this browser only.</span></div>
+              <button class="btn btn-outline btn-sm" data-action="logout">${ICONS.logout} Lock</button>
+            </div>
+          </div>
+        </section>
+        <section class="card" style="grid-column:1/-1">
+          <div class="card-header"><div><h2>HTTP API</h2><div class="sub">Everything the cockpit does is available over the authenticated API.</div></div></div>
+          <div class="card-body">
+            <pre class="code-snippet">${esc(curlSnippet)}</pre>
+          </div>
+        </section>
+        <section class="card" style="grid-column:1/-1">
+          <div class="card-header"><div><h2>Security model</h2><div class="sub">Local dev defaults</div></div></div>
+          <div class="card-body muted" style="font-size:12px;line-height:1.65">
+            The orchestrator never exposes the OpenSandbox socket. It talks to the sandbox lifecycle server with <span class="mono">OPEN_SANDBOX_API_KEY</span>, passes each agent's provider key to Pi only inside the sandbox command environment, and masks stored keys from API responses. Agent provider keys live in the orchestrator data volume, not in this UI bundle.
+          </div>
+        </section>
+      </div>`;
+  }
+
+  function render() {
+    applyTheme();
+    if (!state.authed) { renderLogin(); return; }
+    const pageHtml = state.route.name === 'swarm' ? swarmHTML()
+      : state.route.name === 'tasks' ? tasksHTML()
+      : state.route.name === 'task' ? taskDetailHTML()
+      : state.route.name === 'settings' ? settingsHTML()
+      : dashboardHTML();
+    root.innerHTML = `
+      <div class="app-shell">
+        ${sidebarHTML()}
+        <div class="main-column">
+          ${topbarHTML()}
+          <div class="main-scroll"><div class="page">${pageHtml}</div></div>
+        </div>
+      </div>`;
+    if (state.route.name === 'task' && state.stickBottom) {
+      const transcript = document.getElementById('transcript');
+      if (transcript) transcript.scrollTop = transcript.scrollHeight;
+      state.stickBottom = false;
+    }
+  }
+
+  function scheduleRender(stickBottom = false) {
+    if (stickBottom) state.stickBottom = true;
+    if (state.renderPending) return;
+    state.renderPending = true;
+    requestAnimationFrame(() => {
+      state.renderPending = false;
+      render();
+    });
+  }
+
+  async function loadAll() {
+    const [overview, tasksRes] = await Promise.all([
+      api('/api/v1/overview'),
+      api('/api/v1/tasks'),
+    ]);
+    state.version = overview.version || '0.1.0';
+    state.agents = overview.agents || [];
+    state.tasks = tasksRes.items || [];
+    state.defaults = overview.defaults || {};
+    state.authed = true;
+    state.authError = '';
+  }
+
+  async function loadTaskDetail(id, silent = false) {
+    state.activeTaskId = id;
+    if (!silent) {
+      state.taskLoading = true;
+      state.taskError = '';
+      state.activeTask = null;
+      scheduleRender();
+    }
+    try {
+      const task = await api('/api/v1/tasks/' + encodeURIComponent(id));
+      if (state.activeTaskId !== id) return;
+      state.activeTask = task;
+      state.taskLoading = false;
+      state.taskError = '';
+      if (!state.live[id]) state.live[id] = { text: '', thinking: '' };
+      scheduleRender(true);
+    } catch (err) {
+      if (state.activeTaskId !== id) return;
+      if (err.status === 401) { handleAuthLost(); return; }
+      state.taskLoading = false;
+      state.taskError = err.message;
+      state.activeTask = null;
+      scheduleRender();
+    }
+  }
+
+  function onRouteChange(silent = false) {
+    state.route = parseRoute();
+    if (state.route.name === 'task') {
+      if (state.activeTaskId !== state.route.id || !state.activeTask) {
+        loadTaskDetail(state.route.id);
+      } else {
+        scheduleRender();
+      }
+    } else {
+      state.activeTaskId = null;
+      state.activeTask = null;
+      if (!silent) scheduleRender();
+    }
+  }
+
+  function navigate(path) {
+    if (location.pathname === path) { onRouteChange(); return; }
+    history.pushState({}, '', path);
+    onRouteChange();
+  }
+
+  function handleAuthLost() {
+    state.authed = false;
+    state.authError = 'Session expired. Enter your API key again.';
+    if (state.sse) { state.sse.close(); state.sse = null; }
+    render();
+  }
+
+  function connectSSE() {
+    if (state.sse) { state.sse.close(); state.sse = null; }
+    if (!state.authed) return;
+    const url = '/api/v1/events' + (state.key ? '?api_key=' + encodeURIComponent(state.key) : '');
+    const es = new EventSource(url);
+    state.sse = es;
+    es.onmessage = (evt) => {
+      let msg;
+      try { msg = JSON.parse(evt.data); } catch (_) { return; }
+      handleSSEMessage(msg);
+    };
+    es.onerror = () => {
+      // EventSource reconnects automatically. If auth was rotated, the next request gets 401 and
+      // the user can re-enter the key from Settings.
+    };
+  }
+
+  function upsertAgent(agent) {
+    const idx = state.agents.findIndex(a => a.id === agent.id);
+    if (idx >= 0) state.agents[idx] = agent;
+    else state.agents.push(agent);
+  }
+
+  function upsertTaskSummary(task) {
+    const idx = state.tasks.findIndex(t => t.id === task.id);
+    if (idx >= 0) state.tasks[idx] = { ...state.tasks[idx], ...task };
+    else state.tasks.unshift(task);
+  }
+
+  function handleSSEMessage(msg) {
+    if (!msg || !msg.type) return;
+    const payload = msg.data;
+    if (msg.type === 'agent.updated') {
+      upsertAgent(payload);
+      scheduleRender();
+      return;
+    }
+    if (msg.type === 'agent.deleted') {
+      state.agents = state.agents.filter(a => a.id !== payload.agentId);
+      scheduleRender();
+      return;
+    }
+    if (msg.type === 'task.updated') {
+      const previous = taskById(payload.id);
+      upsertTaskSummary(payload);
+      if (state.activeTaskId === payload.id && state.activeTask) {
+        const prevStatus = state.activeTask.status;
+        state.activeTask = { ...state.activeTask, ...payload, events: state.activeTask.events || [] };
+        if (prevStatus !== payload.status) {
+          if (state.activeTask.status === 'completed' || state.activeTask.status === 'failed' || state.activeTask.status === 'cancelled') {
+            const live = state.live[payload.id];
+            if (live) { live.text = ''; live.thinking = ''; }
+            loadTaskDetail(payload.id, true);
+          }
+        }
+      } else if (state.route.name === 'task' && state.route.id === payload.id && !state.activeTask) {
+        loadTaskDetail(payload.id, true);
+      }
+      scheduleRender(state.route.name === 'task' && state.route.id === payload.id);
+      return;
+    }
+    if (msg.type === 'task.event') {
+      const taskId = payload.taskId;
+      const event = payload.event;
+      if (state.activeTaskId === taskId && state.activeTask) {
+        if (!state.activeTask.events) state.activeTask.events = [];
+        if (!state.activeTask.events.some(e => e.seq === event.seq)) {
+          state.activeTask.events.push(event);
+        }
+        const live = state.live[taskId];
+        if (live && event.type === 'assistant') {
+          live.text = '';
+          live.thinking = '';
+        }
+        scheduleRender(true);
+      }
+      const summary = taskById(taskId);
+      if (summary && event.type !== 'assistant' && event.type !== 'thinking') {
+        summary.eventCount = (summary.eventCount || 0) + 1;
+      }
+      return;
+    }
+    if (msg.type === 'task.delta') {
+      const { taskId, kind, text } = payload || {};
+      if (!taskId || state.activeTaskId !== taskId) return;
+      if (!state.live[taskId]) state.live[taskId] = { text: '', thinking: '' };
+      if (kind === 'thinking') state.live[taskId].thinking += text || '';
+      else state.live[taskId].text += text || '';
+      scheduleRender(true);
+      return;
+    }
+    if (msg.type === 'task.deleted') {
+      state.tasks = state.tasks.filter(t => t.id !== payload.taskId);
+      if (state.route.name === 'task' && state.route.id === payload.taskId) {
+        navigate('/tasks');
+      } else {
+        scheduleRender();
+      }
+    }
+  }
+
+  async function boot() {
+    applyTheme();
+    if (!state.key) {
+      state.authed = false;
+      render();
+      return;
+    }
+    try {
+      await loadAll();
+      state.authed = true;
+      state.authError = '';
+      connectSSE();
+      if (state.route.name === 'task') {
+        loadTaskDetail(state.route.id);
+      } else {
+        render();
+      }
+    } catch (err) {
+      if (err.status === 401) {
+        state.authed = false;
+        state.authError = 'That API key was not accepted. Check A3S_API_KEY in env/dev.env.';
+        render();
+      } else {
+        state.authed = false;
+        state.authError = err.message;
+        render();
+      }
+    }
+  }
+
+  function handleLoginSubmit(form) {
+    const fd = new FormData(form);
+    const key = String(fd.get('apiKey') || '').trim();
+    if (!key) return;
+    state.key = key;
+    state.authError = '';
+    api('/api/v1/overview').then(() => loadAll()).then(() => {
+      localStorage.setItem('a3s-api-key', key);
+      connectSSE();
+      if (state.route.name === 'task') loadTaskDetail(state.route.id);
+      else render();
+    }).catch((err) => {
+      state.key = localStorage.getItem('a3s-api-key') || '';
+      state.authError = err.message;
+      renderLogin();
+    });
+  }
+
+  async function handleTaskSubmit(form) {
+    const fd = new FormData(form);
+    const payload = {
+      agentId: String(fd.get('agentId') || ''),
+      title: String(fd.get('title') || '').trim(),
+      prompt: String(fd.get('prompt') || '').trim(),
+    };
+    if (!payload.prompt) { state.modal = { ...state.modal, error: 'Please write a prompt.' }; renderModal(); return; }
+    state.modal = { ...state.modal, busy: true, error: '' };
+    renderModal();
+    try {
+      const task = await api('/api/v1/tasks', { method: 'POST', body: payload });
+      closeModal();
+      upsertTaskSummary({ ...task, eventCount: 0 });
+      toast('Task queued', 'success');
+      navigate('/tasks/' + encodeURIComponent(task.id));
+    } catch (err) {
+      if (err.status === 401) { handleAuthLost(); return; }
+      state.modal = { ...state.modal, busy: false, error: err.message };
+      renderModal();
+    }
+  }
+
+  async function handleAgentSubmit(form) {
+    const fd = new FormData(form);
+    const editing = state.modal?.agentId;
+    const payload = {
+      name: String(fd.get('name') || '').trim(),
+      role: String(fd.get('role') || '').trim(),
+      description: String(fd.get('description') || '').trim(),
+      provider: String(fd.get('provider') || '').trim(),
+      model: String(fd.get('model') || '').trim(),
+      thinking: String(fd.get('thinking') || '').trim(),
+      baseUrl: String(fd.get('baseUrl') || '').trim(),
+      apiKeyEnv: String(fd.get('apiKeyEnv') || '').trim(),
+      systemPrompt: String(fd.get('systemPrompt') || '').trim(),
+      image: String(fd.get('image') || '').trim(),
+      resourceLimits: {
+        cpu: String(fd.get('cpu') || '').trim() || '1',
+        memory: String(fd.get('memory') || '').trim() || '1Gi',
+      },
+    };
+    const apiKey = String(fd.get('apiKey') || '').trim();
+    if (apiKey) payload.apiKey = apiKey;
+    if (editing && fd.get('clearApiKey')) payload.clearApiKey = true;
+    if (!payload.name) { state.modal = { ...state.modal, error: 'Name is required.' }; renderModal(); return; }
+    if (!payload.provider || !payload.model) { state.modal = { ...state.modal, error: 'Provider and model are required.' }; renderModal(); return; }
+    state.modal = { ...state.modal, busy: true, error: '' };
+    renderModal();
+    try {
+      const saved = editing
+        ? await api('/api/v1/agents/' + encodeURIComponent(editing), { method: 'PATCH', body: payload })
+        : await api('/api/v1/agents', { method: 'POST', body: payload });
+      closeModal();
+      upsertAgent(saved);
+      toast(editing ? 'Agent updated' : 'Agent created', 'success');
+      scheduleRender();
+    } catch (err) {
+      if (err.status === 401) { handleAuthLost(); return; }
+      state.modal = { ...state.modal, busy: false, error: err.message };
+      renderModal();
+    }
+  }
+
+  async function withBusy(key, fn) {
+    state.busy.add(key);
+    scheduleRender();
+    try {
+      return await fn();
+    } finally {
+      state.busy.delete(key);
+      scheduleRender();
+    }
+  }
+
+  async function handleAction(action, el) {
+    if (action === 'modal-backdrop' && el.target !== el) return;
+    switch (action) {
+      case 'new-task':
+        if (!state.agents.length) { toast('Create an agent first', 'error'); return; }
+        openModal({ type: 'task', agentId: state.agents[0].id });
+        return;
+      case 'agent-task':
+        openModal({ type: 'task', agentId: el.dataset.id });
+        return;
+      case 'new-agent':
+        openModal({ type: 'agent', agentId: null });
+        return;
+      case 'agent-edit':
+        openModal({ type: 'agent', agentId: el.dataset.id });
+        return;
+      case 'close-modal':
+      case 'modal-backdrop':
+        closeModal();
+        return;
+      case 'theme-toggle':
+        state.theme = state.theme === 'light' ? 'dark' : 'light';
+        localStorage.setItem('a3s-theme', state.theme);
+        render();
+        return;
+      case 'logout':
+        state.key = '';
+        state.authed = false;
+        state.authError = '';
+        localStorage.removeItem('a3s-api-key');
+        if (state.sse) { state.sse.close(); state.sse = null; }
+        closeModal();
+        render();
+        return;
+      case 'refresh':
+        withBusy('refresh', async () => {
+          await loadAll();
+          if (state.route.name === 'task') await loadTaskDetail(state.route.id, true);
+          toast('Refreshed');
+        }).catch(err => toast(err.message, 'error'));
+        return;
+      case 'filter-tasks':
+        state.taskFilter = el.dataset.filter || 'all';
+        scheduleRender();
+        return;
+      case 'open-task':
+        navigate('/tasks/' + encodeURIComponent(el.dataset.id));
+        return;
+      case 'agent-start':
+        withBusy('agent:' + el.dataset.id, async () => {
+          const updated = await api('/api/v1/agents/' + encodeURIComponent(el.dataset.id) + '/start', { method: 'POST' });
+          upsertAgent(updated);
+          toast(`${updated.name} is running`, 'success');
+        }).catch(err => toast(err.message, 'error'));
+        return;
+      case 'agent-stop':
+        withBusy('agent:' + el.dataset.id, async () => {
+          const updated = await api('/api/v1/agents/' + encodeURIComponent(el.dataset.id) + '/stop', { method: 'POST' });
+          upsertAgent(updated);
+          toast(`${updated.name} stopped`);
+        }).catch(err => toast(err.message, 'error'));
+        return;
+      case 'agent-delete': {
+        const agent = agentById(el.dataset.id);
+        if (!agent) return;
+        if (!window.confirm(`Delete agent "${agent.name}" and stop its sandbox?`)) return;
+        withBusy('agent:' + agent.id, async () => {
+          await api('/api/v1/agents/' + encodeURIComponent(agent.id), { method: 'DELETE' });
+          state.agents = state.agents.filter(a => a.id !== agent.id);
+          toast('Agent deleted');
+        }).catch(err => toast(err.message, 'error'));
+        return;
+      }
+      case 'task-cancel':
+        withBusy('task:' + el.dataset.id, async () => {
+          const updated = await api('/api/v1/tasks/' + encodeURIComponent(el.dataset.id) + '/cancel', { method: 'POST' });
+          if (state.activeTaskId === updated.id) state.activeTask = { ...state.activeTask, ...updated };
+          upsertTaskSummary(updated);
+          toast('Cancellation requested');
+        }).catch(err => toast(err.message, 'error'));
+        return;
+      case 'task-delete': {
+        const id = el.dataset.id;
+        if (!window.confirm('Delete this task and its transcript?')) return;
+        withBusy('task:' + id, async () => {
+          await api('/api/v1/tasks/' + encodeURIComponent(id), { method: 'DELETE' });
+          state.tasks = state.tasks.filter(t => t.id !== id);
+          if (state.activeTaskId === id) {
+            state.activeTaskId = null;
+            state.activeTask = null;
+            navigate('/tasks');
+          } else {
+            scheduleRender();
+          }
+          toast('Task deleted');
+        }).catch(err => toast(err.message, 'error'));
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  root.addEventListener('click', (evt) => {
+    const link = evt.target.closest('[data-link]');
+    if (link) {
+      if (evt.metaKey || evt.ctrlKey || evt.shiftKey || evt.altKey || evt.button !== 0) return;
+      evt.preventDefault();
+      navigate(link.getAttribute('href') || '/');
+      return;
+    }
+    const target = evt.target.closest('[data-action]');
+    if (!target) return;
+    handleAction(target.dataset.action, target);
+  });
+
+  root.addEventListener('submit', (evt) => {
+    const form = evt.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    evt.preventDefault();
+    if (form.id === 'login-form') {
+      handleLoginSubmit(form);
+    } else if (form.id === 'task-form') {
+      handleTaskSubmit(form);
+    } else if (form.id === 'agent-form') {
+      handleAgentSubmit(form);
+    }
+  });
+
+  modalRoot.addEventListener('click', (evt) => {
+    const target = evt.target.closest('[data-action]');
+    if (!target) return;
+    evt.preventDefault();
+    if (target.dataset.action === 'modal-backdrop') {
+      if (evt.target !== target) return;
+      closeModal();
+      return;
+    }
+    handleAction(target.dataset.action, target);
+  });
+
+  modalRoot.addEventListener('submit', (evt) => {
+    const form = evt.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    evt.preventDefault();
+    if (form.id === 'task-form') handleTaskSubmit(form);
+    else if (form.id === 'agent-form') handleAgentSubmit(form);
+  });
+
+  window.addEventListener('popstate', () => onRouteChange());
+  window.addEventListener('keydown', (evt) => {
+    if (evt.key === 'Escape' && state.modal) closeModal();
+  });
+
+  boot();
+})();

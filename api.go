@@ -1,0 +1,668 @@
+package main
+
+import (
+	"context"
+	"crypto/subtle"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+)
+
+//go:embed web
+var webAssets embed.FS
+
+type Server struct {
+	cfg   Config
+	store *Store
+	orch  *Orchestrator
+	hub   *Hub
+}
+
+func NewServer(cfg Config, store *Store, orch *Orchestrator, hub *Hub) *Server {
+	return &Server{cfg: cfg, store: store, orch: orch, hub: hub}
+}
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", s.handleHealth)
+	mux.HandleFunc("GET /api/v1/overview", s.auth(s.handleOverview))
+	mux.HandleFunc("GET /api/v1/events", s.auth(s.handleEvents))
+
+	mux.HandleFunc("GET /api/v1/agents", s.auth(s.handleListAgents))
+	mux.HandleFunc("POST /api/v1/agents", s.auth(s.handleCreateAgent))
+	mux.HandleFunc("GET /api/v1/agents/{id}", s.auth(s.handleGetAgent))
+	mux.HandleFunc("PATCH /api/v1/agents/{id}", s.auth(s.handleUpdateAgent))
+	mux.HandleFunc("PUT /api/v1/agents/{id}/config", s.auth(s.handleUpdateAgent))
+	mux.HandleFunc("DELETE /api/v1/agents/{id}", s.auth(s.handleDeleteAgent))
+	mux.HandleFunc("POST /api/v1/agents/{id}/start", s.auth(s.handleStartAgent))
+	mux.HandleFunc("POST /api/v1/agents/{id}/stop", s.auth(s.handleStopAgent))
+	mux.HandleFunc("POST /api/v1/agents/{id}/tasks", s.auth(s.handleCreateAgentTask))
+
+	mux.HandleFunc("GET /api/v1/tasks", s.auth(s.handleListTasks))
+	mux.HandleFunc("POST /api/v1/tasks", s.auth(s.handleCreateTask))
+	mux.HandleFunc("GET /api/v1/tasks/{id}", s.auth(s.handleGetTask))
+	mux.HandleFunc("DELETE /api/v1/tasks/{id}", s.auth(s.handleDeleteTask))
+	mux.HandleFunc("POST /api/v1/tasks/{id}/cancel", s.auth(s.handleCancelTask))
+	mux.HandleFunc("GET /api/v1/tasks/{id}/events", s.auth(s.handleTaskEvents))
+
+	mux.HandleFunc("/", s.handleWeb)
+	return loggingMiddleware(mux)
+}
+
+func loggingMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w, status: 200}
+		next.ServeHTTP(sw, r)
+		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/health" {
+			log.Printf("%s %s -> %d (%s)", r.Method, r.URL.Path, sw.status, time.Since(start).Round(time.Millisecond))
+		}
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.cfg.APIKey == "" {
+			next(w, r)
+			return
+		}
+		key := strings.TrimSpace(r.Header.Get("X-API-Key"))
+		if key == "" {
+			auth := r.Header.Get("Authorization")
+			if len(auth) > 7 && strings.EqualFold(auth[:7], "Bearer ") {
+				key = strings.TrimSpace(auth[7:])
+			}
+		}
+		if key == "" && r.Method == http.MethodGet {
+			key = strings.TrimSpace(r.URL.Query().Get("api_key"))
+		}
+		if subtle.ConstantTimeCompare([]byte(key), []byte(s.cfg.APIKey)) != 1 {
+			writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Invalid or missing API key. Send X-API-Key or Authorization: Bearer.")
+			return
+		}
+		next(w, r)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, map[string]string{"code": code, "message": message})
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(dst); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body: "+err.Error())
+		return false
+	}
+	return true
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":  "ok",
+		"service": "a3s-orchestrator",
+		"version": "0.1.0",
+		"time":    time.Now().UTC(),
+	})
+}
+
+type OverviewStats struct {
+	AgentsTotal    int     `json:"agentsTotal"`
+	AgentsRunning  int     `json:"agentsRunning"`
+	AgentsError    int     `json:"agentsError"`
+	TasksTotal     int     `json:"tasksTotal"`
+	TasksActive    int     `json:"tasksActive"`
+	TasksQueued    int     `json:"tasksQueued"`
+	TasksRunning   int     `json:"tasksRunning"`
+	TasksCompleted int     `json:"tasksCompleted"`
+	TasksFailed    int     `json:"tasksFailed"`
+	TotalTokens    int     `json:"totalTokens"`
+	TotalCost      float64 `json:"totalCost"`
+}
+
+type Overview struct {
+	Version     string         `json:"version"`
+	Stats       OverviewStats  `json:"stats"`
+	Agents      []AgentView    `json:"agents"`
+	RecentTasks []TaskSummary  `json:"recentTasks"`
+	Defaults    map[string]any `json:"defaults"`
+}
+
+var providerPresets = []map[string]string{
+	{"id": "vercel-ai-gateway", "label": "Vercel AI Gateway", "env": "AI_GATEWAY_API_KEY"},
+	{"id": "ollama-cloud", "label": "Ollama Cloud", "env": "OLLAMA_API_KEY"},
+	{"id": "openai", "label": "OpenAI", "env": "OPENAI_API_KEY"},
+	{"id": "anthropic", "label": "Anthropic", "env": "ANTHROPIC_API_KEY"},
+	{"id": "openrouter", "label": "OpenRouter", "env": "OPENROUTER_API_KEY"},
+	{"id": "deepseek", "label": "DeepSeek", "env": "DEEPSEEK_API_KEY"},
+	{"id": "google", "label": "Google Gemini", "env": "GEMINI_API_KEY"},
+	{"id": "coralbricks", "label": "Coralbricks", "env": "CORALBRICKS_API_KEY"},
+}
+
+func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
+	agents := s.store.ListAgents()
+	tasks := s.store.ListTasks("", "")
+	stats := OverviewStats{AgentsTotal: len(agents), TasksTotal: len(tasks)}
+	for _, a := range agents {
+		switch a.Status {
+		case AgentStatusRunning:
+			stats.AgentsRunning++
+		case AgentStatusError:
+			stats.AgentsError++
+		}
+	}
+	for _, t := range tasks {
+		switch t.Status {
+		case TaskStatusQueued:
+			stats.TasksQueued++
+		case TaskStatusRunning:
+			stats.TasksRunning++
+		case TaskStatusCompleted:
+			stats.TasksCompleted++
+		case TaskStatusFailed:
+			stats.TasksFailed++
+		}
+		stats.TotalTokens += t.Usage.TotalTokens
+		stats.TotalCost += t.Usage.Cost
+	}
+	stats.TasksActive = stats.TasksQueued + stats.TasksRunning
+	recent := tasks
+	if len(recent) > 8 {
+		recent = recent[:8]
+	}
+	writeJSON(w, http.StatusOK, Overview{
+		Version:     "0.1.0",
+		Stats:       stats,
+		Agents:      agents,
+		RecentTasks: recent,
+		Defaults: map[string]any{
+			"provider":    s.cfg.DefaultProvider,
+			"model":       s.cfg.DefaultModel,
+			"thinking":    s.cfg.DefaultThinking,
+			"image":       s.cfg.AgentImage,
+			"cpu":         s.cfg.DefaultCPU,
+			"memory":      s.cfg.DefaultMemory,
+			"apiKeyEnv":   apiKeyEnvForProvider(s.cfg.DefaultProvider),
+			"maxParallel": s.cfg.MaxParallel,
+		},
+	})
+}
+
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, "STREAM_UNAVAILABLE", "Streaming is not supported")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	ch := s.hub.Subscribe()
+	defer s.hub.Unsubscribe(ch)
+	fmt.Fprintf(w, "data: {\"type\":\"connected\",\"data\":{\"time\":%q}}\n\n", time.Now().UTC().Format(time.RFC3339))
+	flusher.Flush()
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case payload, ok := <-ch:
+			if !ok {
+				return
+			}
+			fmt.Fprintf(w, "data: %s\n\n", payload)
+			flusher.Flush()
+		case <-ticker.C:
+			_, _ = w.Write([]byte(": ping\n\n"))
+			flusher.Flush()
+		}
+	}
+}
+
+func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"items": s.store.ListAgents()})
+}
+
+func (s *Server) handleGetAgent(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.store.GetAgent(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, a.View())
+}
+
+type agentInput struct {
+	Name           string            `json:"name"`
+	Role           string            `json:"role"`
+	Description    string            `json:"description"`
+	Provider       string            `json:"provider"`
+	Model          string            `json:"model"`
+	Thinking       string            `json:"thinking"`
+	BaseURL        string            `json:"baseUrl"`
+	APIKey         string            `json:"apiKey"`
+	APIKeyEnv      string            `json:"apiKeyEnv"`
+	SystemPrompt   string            `json:"systemPrompt"`
+	Image          string            `json:"image"`
+	Env            map[string]string `json:"env"`
+	ResourceLimits map[string]string `json:"resourceLimits"`
+}
+
+func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
+	var in agentInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "name is required")
+		return
+	}
+	role := strings.TrimSpace(in.Role)
+	if role == "" {
+		role = "Agent"
+	}
+	provider := strings.TrimSpace(in.Provider)
+	if provider == "" {
+		provider = s.cfg.DefaultProvider
+	}
+	model := strings.TrimSpace(in.Model)
+	if model == "" {
+		model = s.cfg.DefaultModel
+	}
+	image := strings.TrimSpace(in.Image)
+	if image == "" {
+		image = s.cfg.AgentImage
+	}
+	limits := map[string]string{"cpu": s.cfg.DefaultCPU, "memory": s.cfg.DefaultMemory}
+	for k, v := range in.ResourceLimits {
+		if strings.TrimSpace(v) != "" {
+			limits[k] = strings.TrimSpace(v)
+		}
+	}
+	now := time.Now().UTC()
+	agent := &Agent{
+		ID:             newID("agt"),
+		Name:           name,
+		Role:           role,
+		Description:    strings.TrimSpace(in.Description),
+		Provider:       provider,
+		Model:          model,
+		Thinking:       strings.TrimSpace(in.Thinking),
+		BaseURL:        strings.TrimSpace(in.BaseURL),
+		APIKey:         strings.TrimSpace(in.APIKey),
+		APIKeyEnv:      strings.TrimSpace(in.APIKeyEnv),
+		SystemPrompt:   strings.TrimSpace(in.SystemPrompt),
+		Image:          image,
+		Env:            in.Env,
+		ResourceLimits: limits,
+		Status:         AgentStatusStopped,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	saved, err := s.store.AddAgent(agent)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	s.orch.BroadcastAgent(saved)
+	writeJSON(w, http.StatusCreated, saved.View())
+}
+
+type agentPatch struct {
+	Name           *string            `json:"name"`
+	Role           *string            `json:"role"`
+	Description    *string            `json:"description"`
+	Provider       *string            `json:"provider"`
+	Model          *string            `json:"model"`
+	Thinking       *string            `json:"thinking"`
+	BaseURL        *string            `json:"baseUrl"`
+	APIKey         *string            `json:"apiKey"`
+	APIKeyEnv      *string            `json:"apiKeyEnv"`
+	ClearAPIKey    bool               `json:"clearApiKey"`
+	SystemPrompt   *string            `json:"systemPrompt"`
+	Image          *string            `json:"image"`
+	Env            *map[string]string `json:"env"`
+	ResourceLimits *map[string]string `json:"resourceLimits"`
+}
+
+func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	old, ok := s.store.GetAgent(id)
+	if !ok {
+		writeError(w, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
+		return
+	}
+	var in agentPatch
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	updated, err := s.store.UpdateAgent(id, func(a *Agent) error {
+		if in.Name != nil {
+			n := strings.TrimSpace(*in.Name)
+			if n == "" {
+				return fmt.Errorf("name cannot be empty")
+			}
+			a.Name = n
+		}
+		if in.Role != nil {
+			a.Role = strings.TrimSpace(*in.Role)
+		}
+		if in.Description != nil {
+			a.Description = strings.TrimSpace(*in.Description)
+		}
+		if in.Provider != nil && strings.TrimSpace(*in.Provider) != "" {
+			a.Provider = strings.TrimSpace(*in.Provider)
+		}
+		if in.Model != nil && strings.TrimSpace(*in.Model) != "" {
+			a.Model = strings.TrimSpace(*in.Model)
+		}
+		if in.Thinking != nil {
+			a.Thinking = strings.TrimSpace(*in.Thinking)
+		}
+		if in.BaseURL != nil {
+			a.BaseURL = strings.TrimSpace(*in.BaseURL)
+		}
+		if in.APIKeyEnv != nil {
+			a.APIKeyEnv = strings.TrimSpace(*in.APIKeyEnv)
+		}
+		if in.APIKey != nil {
+			if key := strings.TrimSpace(*in.APIKey); key != "" {
+				a.APIKey = key
+			}
+		}
+		if in.ClearAPIKey {
+			a.APIKey = ""
+		}
+		if in.SystemPrompt != nil {
+			a.SystemPrompt = strings.TrimSpace(*in.SystemPrompt)
+		}
+		if in.Image != nil && strings.TrimSpace(*in.Image) != "" {
+			a.Image = strings.TrimSpace(*in.Image)
+		}
+		if in.Env != nil {
+			a.Env = copyStringMap(*in.Env)
+		}
+		if in.ResourceLimits != nil {
+			a.ResourceLimits = copyStringMap(*in.ResourceLimits)
+		}
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, errNotFound) {
+			writeError(w, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	s.orch.BroadcastAgent(updated)
+	if old.Image != "" && updated.Image != old.Image && updated.SandboxID != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		_, _ = s.orch.StopAgent(ctx, id)
+		cancel()
+		if stopped, ok := s.store.GetAgent(id); ok {
+			s.orch.BroadcastAgent(stopped)
+			updated = stopped
+		}
+	}
+	writeJSON(w, http.StatusOK, updated.View())
+}
+
+func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, ok := s.store.GetAgent(id); !ok {
+		writeError(w, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	_, _ = s.orch.StopAgent(ctx, id)
+	cancel()
+	if _, ok, err := s.store.DeleteAgent(id); err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	} else if !ok {
+		writeError(w, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
+		return
+	}
+	s.hub.Broadcast("agent.deleted", map[string]any{"agentId": id})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleStartAgent(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	ctx, cancel := context.WithTimeout(r.Context(), 200*time.Second)
+	defer cancel()
+	view, err := s.orch.StartAgent(ctx, id)
+	if err != nil {
+		if errors.Is(err, errNotFound) {
+			writeError(w, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
+			return
+		}
+		writeError(w, http.StatusBadGateway, "SANDBOX_START_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (s *Server) handleStopAgent(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	view, err := s.orch.StopAgent(ctx, id)
+	if err != nil {
+		if errors.Is(err, errNotFound) {
+			writeError(w, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "AGENT_STOP_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
+	agentID := strings.TrimSpace(r.URL.Query().Get("agentId"))
+	status := strings.TrimSpace(r.URL.Query().Get("status"))
+	tasks := s.store.ListTasks(agentID, status)
+	writeJSON(w, http.StatusOK, map[string]any{"items": tasks})
+}
+
+func (s *Server) handleGetTask(w http.ResponseWriter, r *http.Request) {
+	task, ok := s.store.GetTask(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "TASK_NOT_FOUND", "Task not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, task)
+}
+
+func (s *Server) handleTaskEvents(w http.ResponseWriter, r *http.Request) {
+	task, ok := s.store.GetTask(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "TASK_NOT_FOUND", "Task not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": task.Events})
+}
+
+type taskInput struct {
+	AgentID string `json:"agentId"`
+	Title   string `json:"title"`
+	Prompt  string `json:"prompt"`
+}
+
+func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
+	s.createTask(w, r, "")
+}
+
+func (s *Server) handleCreateAgentTask(w http.ResponseWriter, r *http.Request) {
+	s.createTask(w, r, r.PathValue("id"))
+}
+
+func (s *Server) createTask(w http.ResponseWriter, r *http.Request, agentIDOverride string) {
+	var in taskInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	prompt := strings.TrimSpace(in.Prompt)
+	if prompt == "" {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "prompt is required")
+		return
+	}
+	agentID := strings.TrimSpace(in.AgentID)
+	if agentIDOverride != "" {
+		agentID = agentIDOverride
+	}
+	var agent Agent
+	var ok bool
+	if agentID != "" {
+		agent, ok = s.store.GetAgent(agentID)
+		if !ok {
+			writeError(w, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
+			return
+		}
+	} else {
+		agents := s.store.ListAgents()
+		if len(agents) == 0 {
+			writeError(w, http.StatusBadRequest, "NO_AGENT", "Create an agent before starting a task")
+			return
+		}
+		agent, _ = s.store.GetAgent(agents[0].ID)
+	}
+	title := strings.TrimSpace(in.Title)
+	if title == "" {
+		title = prompt
+		if idx := strings.IndexAny(title, "\n\r"); idx >= 0 {
+			title = title[:idx]
+		}
+		if len(title) > 80 {
+			title = title[:77] + "..."
+		}
+	}
+	task := &Task{
+		ID:        newID("tsk"),
+		Title:     title,
+		Prompt:    prompt,
+		AgentID:   agent.ID,
+		AgentName: agent.Name,
+		Status:    TaskStatusQueued,
+		CreatedAt: time.Now().UTC(),
+	}
+	saved, err := s.store.AddTask(task)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	s.orch.BroadcastTask(saved)
+	s.orch.Wake()
+	writeJSON(w, http.StatusCreated, saved)
+}
+
+func (s *Server) handleCancelTask(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	task, err := s.orch.CancelTask(id)
+	if err != nil {
+		if errors.Is(err, errNotFound) {
+			writeError(w, http.StatusNotFound, "TASK_NOT_FOUND", "Task not found")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "CANCEL_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, task)
+}
+
+func (s *Server) handleDeleteTask(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	deleted, err := s.orch.DeleteTask(ctx, r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "DELETE_FAILED", err.Error())
+		return
+	}
+	if !deleted {
+		writeError(w, http.StatusNotFound, "TASK_NOT_FOUND", "Task not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleWeb(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "Endpoint not found")
+		return
+	}
+	path := strings.TrimPrefix(r.URL.Path, "/")
+	if path == "" || path == "index.html" {
+		s.serveEmbedded(w, "web/index.html", "text/html; charset=utf-8")
+		return
+	}
+	clean := strings.TrimPrefix(path, "./")
+	if info, err := fs.Stat(webAssets, "web/"+clean); err == nil && !info.IsDir() {
+		ct := "application/octet-stream"
+		switch {
+		case strings.HasSuffix(clean, ".css"):
+			ct = "text/css; charset=utf-8"
+		case strings.HasSuffix(clean, ".js"):
+			ct = "application/javascript; charset=utf-8"
+		case strings.HasSuffix(clean, ".svg"):
+			ct = "image/svg+xml"
+		}
+		s.serveEmbedded(w, "web/"+clean, ct)
+		return
+	}
+	// Client-side routes all fall back to the SPA shell.
+	s.serveEmbedded(w, "web/index.html", "text/html; charset=utf-8")
+}
+
+func (s *Server) serveEmbedded(w http.ResponseWriter, name, contentType string) {
+	data, err := webAssets.ReadFile(name)
+	if err != nil {
+		http.NotFound(w, &http.Request{})
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(data)
+}
+
+// sortedAgents is used by tests and any future audit views.
+func sortedAgents(in []AgentView) []AgentView {
+	out := append([]AgentView(nil), in...)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
