@@ -1,5 +1,5 @@
 /orchestrator
 tmp/
-node_modules/
-test-results/
-playwright-report/
+ui/node_modules/
+ui/test-results/
+ui/playwright-report/

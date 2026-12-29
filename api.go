@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-//go:embed web
+//go:embed ui/public
 var webAssets embed.FS
 
 type Server struct {
@@ -747,11 +747,11 @@ func (s *Server) handleWeb(w http.ResponseWriter, r *http.Request) {
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/")
 	if path == "" || path == "index.html" {
-		s.serveEmbedded(w, "web/index.html", "text/html; charset=utf-8")
+		s.serveEmbedded(w, "ui/public/index.html", "text/html; charset=utf-8")
 		return
 	}
 	clean := strings.TrimPrefix(path, "./")
-	if info, err := fs.Stat(webAssets, "web/"+clean); err == nil && !info.IsDir() {
+	if info, err := fs.Stat(webAssets, "ui/public/"+clean); err == nil && !info.IsDir() {
 		ct := "application/octet-stream"
 		switch {
 		case strings.HasSuffix(clean, ".css"):
@@ -761,11 +761,11 @@ func (s *Server) handleWeb(w http.ResponseWriter, r *http.Request) {
 		case strings.HasSuffix(clean, ".svg"):
 			ct = "image/svg+xml"
 		}
-		s.serveEmbedded(w, "web/"+clean, ct)
+		s.serveEmbedded(w, "ui/public/"+clean, ct)
 		return
 	}
 	// Client-side routes all fall back to the SPA shell.
-	s.serveEmbedded(w, "web/index.html", "text/html; charset=utf-8")
+	s.serveEmbedded(w, "ui/public/index.html", "text/html; charset=utf-8")
 }
 
 func (s *Server) serveEmbedded(w http.ResponseWriter, name, contentType string) {

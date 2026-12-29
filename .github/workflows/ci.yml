@@ -39,13 +39,16 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: ui/package-lock.json
 
       - name: Install UI test dependencies
+        working-directory: ui
         run: |
           npm ci
           npx playwright install --with-deps chromium
 
       - name: Run web UI tests
+        working-directory: ui
         run: npm run test:ui
 
       - name: Upload Playwright report on failure
@@ -53,6 +56,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
-          path: playwright-report/
+          path: ui/playwright-report/
           if-no-files-found: ignore
           retention-days: 7

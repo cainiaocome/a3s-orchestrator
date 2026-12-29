@@ -2,6 +2,10 @@
 tmp
 *.test
 node_modules
-tests
-test-results
-playwright-report
+ui/node_modules
+ui/tests
+ui/test-results
+ui/playwright-report
+ui/package.json
+ui/package-lock.json
+ui/playwright.config.js

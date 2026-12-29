@@ -1,7 +1,7 @@
 const { defineConfig, devices } = require('@playwright/test');
 
 module.exports = defineConfig({
-  testDir: './tests/ui',
+  testDir: './tests',
   outputDir: './test-results',
   timeout: 30_000,
   expect: { timeout: 5_000 },
@@ -20,7 +20,7 @@ module.exports = defineConfig({
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
   ],
   webServer: {
-    command: 'node tests/ui/server.mjs',
+    command: 'node tests/server.mjs',
     url: 'http://127.0.0.1:4173/',
     reuseExistingServer: !process.env.CI,
     timeout: 15_000,
