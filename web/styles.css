@@ -315,12 +315,16 @@ html.light .markdown pre { background: #f6f6f7; border-color: #e7e7e7; }
 .modal-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(5px); }
 .modal { width: min(620px, 100%); max-height: min(88dvh, 760px); display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-xl); box-shadow: var(--shadow-modal); overflow: hidden; }
 .modal.modal-sm { width: min(460px, 100%); }
-.modal-head { display: flex; align-items: flex-start; gap: 12px; padding: 18px 20px 14px; border-bottom: 1px solid var(--border); }
+.modal > form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.modal-head { display: flex; align-items: flex-start; gap: 12px; flex: 0 0 auto; padding: 18px 20px 14px; border-bottom: 1px solid var(--border); }
 .modal-head h2 { margin: 0; font-size: 15.5px; font-weight: 650; }
 .modal-head p { margin: 3px 0 0; color: var(--soft-foreground); font-size: 11.5px; }
 .modal-head .close { margin-left: auto; }
-.modal-body { padding: 18px 20px; overflow-y: auto; }
-.modal-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 13px 20px; border-top: 1px solid var(--border); background: var(--card-2); }
+.modal-body { flex: 1 1 auto; min-height: 0; padding: 18px 20px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.modal-body::-webkit-scrollbar { width: 10px; }
+.modal-body::-webkit-scrollbar-track { background: transparent; }
+.modal-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; border: 2px solid var(--card); }
+.modal-foot { display: flex; align-items: center; justify-content: flex-end; flex: 0 0 auto; gap: 8px; padding: 13px 20px; border-top: 1px solid var(--border); background: var(--card-2); }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
 .form-field { display: flex; flex-direction: column; gap: 6px; }
 .form-field.full { grid-column: 1 / -1; }
