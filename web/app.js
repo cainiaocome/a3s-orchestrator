@@ -374,7 +374,7 @@
             <div class="modal-head">
               <div>
                 <h2 id="modal-title">${editing ? 'Configure agent' : 'Add an agent'}</h2>
-                <p>${editing ? 'Provider/model changes apply to new tasks; sandbox config changes recreate the sandbox.' : 'Create a Pi worker with its own OpenSandbox image, model, environment and files.'}</p>
+                <p>${editing ? 'System prompt changes apply to new tasks; sandbox env/files changes recreate the sandbox.' : 'Create a Pi worker with its own OpenSandbox image, environment, config files and role.'}</p>
               </div>
               <button class="btn btn-ghost btn-icon btn-sm close" data-action="close-modal" aria-label="Close">${ICONS.x}</button>
             </div>
@@ -393,42 +393,8 @@
                     <label for="agent-desc">Description</label>
                     <input class="input" id="agent-desc" name="description" value="${escAttr(a.description || '')}" placeholder="What this agent is best at" autocomplete="off" />
                   </div>
-                  <div class="form-field">
-                    <label for="agent-provider">Provider</label>
-                    <input class="input" id="agent-provider" name="provider" list="provider-list" value="${escAttr(a.provider || '')}" placeholder="e.g. vercel-ai-gateway" autocomplete="off" required />
-                    <datalist id="provider-list">
-                      <option value="vercel-ai-gateway"></option>
-                      <option value="ollama-cloud"></option>
-                      <option value="openai"></option>
-                      <option value="anthropic"></option>
-                      <option value="openrouter"></option>
-                      <option value="deepseek"></option>
-                      <option value="google"></option>
-                      <option value="coralbricks"></option>
-                    </datalist>
-                  </div>
-                  <div class="form-field">
-                    <label for="agent-model">Model</label>
-                    <input class="input" id="agent-model" name="model" value="${escAttr(a.model || '')}" placeholder="e.g. deepseek/deepseek-v4.1-flash-1214" autocomplete="off" required />
-                  </div>
-                  <div class="form-field">
-                    <label for="agent-key">API key ${editing && editing.hasApiKey ? '<span class="hint">saved</span>' : '<span class="hint">optional</span>'}</label>
-                    <input class="input" id="agent-key" name="apiKey" type="password" placeholder="${editing && editing.hasApiKey ? '•••••••• leave blank to keep' : 'Paste provider API key'}" autocomplete="new-password" />
-                  </div>
-                  <div class="form-field">
-                    <label for="agent-key-env">Key env var <span class="hint">auto</span></label>
-                    <input class="input" id="agent-key-env" name="apiKeyEnv" value="${escAttr(a.apiKeyEnv || '')}" placeholder="auto from provider" autocomplete="off" />
-                  </div>
-                  ${editing && editing.hasApiKey ? `<div class="form-field full"><label class="checkbox-row"><input type="checkbox" name="clearApiKey" /> Clear stored API key</label></div>` : ''}
-                  <div class="form-field">
-                    <label for="agent-base-url">Base URL <span class="hint">optional</span></label>
-                    <input class="input" id="agent-base-url" name="baseUrl" value="${escAttr(a.baseUrl || '')}" placeholder="https://gateway.example/v1" autocomplete="off" />
-                  </div>
-                  <div class="form-field">
-                    <label for="agent-thinking">Thinking</label>
-                    <select class="select" id="agent-thinking" name="thinking">
-                      ${['', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map(v => `<option value="${v}" ${String(a.thinking || '') === v ? 'selected' : ''}>${v || 'default'}</option>`).join('')}
-                    </select>
+                  <div class="form-field full">
+                    <div class="hint">Pi provider, model, thinking and provider credentials are configured through the environment variables and files below (for example <span class="mono">/root/.pi/agent/settings.json</span> and <span class="mono">CORALBRICKS_API_KEY</span>).</div>
                   </div>
                   <div class="form-field">
                     <label for="agent-cpu">CPU limit</label>
@@ -489,12 +455,12 @@
           <form id="login-form">
             <div class="form-field">
               <label for="login-key">API key</label>
-              <input class="input" id="login-key" name="apiKey" type="password" placeholder="A3S_API_KEY" autocomplete="current-password" required />
+              <input class="input" id="login-key" name="apiKey" type="password" placeholder="ORCHESTRATOR_API_KEY" autocomplete="current-password" required />
             </div>
             ${err}
             <button class="btn btn-primary" type="submit">${ICONS.key} Unlock cockpit</button>
           </form>
-          <div class="login-note">The key is configured as <span class="mono">A3S_API_KEY</span> in <span class="mono">env/dev.env</span>. API clients can send it as <span class="mono">X-API-Key</span> or <span class="mono">Authorization: Bearer</span>.</div>
+          <div class="login-note">The key is configured as <span class="mono">ORCHESTRATOR_API_KEY</span> in <span class="mono">env/dev.env</span>. API clients can send it as <span class="mono">X-API-Key</span> or <span class="mono">Authorization: Bearer</span>.</div>
         </div>
       </div>`;
   }
@@ -587,7 +553,7 @@
           ${agentStatusPill(agent.status)}
         </div>
         <p class="desc">${esc(agent.description || 'No description yet. Configure this agent to give it a role.')}</p>
-        <div class="agent-model">${ICONS.zap} <span>${esc(agent.provider)} / ${esc(agent.model)}</span></div>
+        <div class="agent-model">${ICONS.server} <span>${esc(agent.image || 'No sandbox image configured')}</span></div>
         ${detailed ? `
           <div class="kv-list" style="gap:6px">
             <div class="kv-row"><span class="k">Sandbox</span><span class="v mono">${esc(agent.sandboxId || 'not started')}</span></div>
@@ -601,6 +567,7 @@
           ${running
             ? `<button class="btn btn-outline btn-sm" data-action="agent-stop" data-id="${escAttr(agent.id)}" ${busyStart ? 'disabled' : ''}>${busyStart ? '<span class="spinner"></span>' : ICONS.stop} Stop</button>`
             : `<button class="btn btn-outline btn-sm" data-action="agent-start" data-id="${escAttr(agent.id)}" ${busyStart ? 'disabled' : ''}>${busyStart ? '<span class="spinner"></span>' : ICONS.play} Start</button>`}
+          ${running ? `<button class="btn btn-outline btn-sm btn-icon" data-action="agent-shell" data-id="${escAttr(agent.id)}" title="Copy container shell command" aria-label="Copy container shell command">${ICONS.terminal}</button>` : ''}
           <span class="spacer"></span>
           <button class="btn btn-ghost btn-sm btn-icon" data-action="agent-edit" data-id="${escAttr(agent.id)}" title="Configure" aria-label="Configure">${ICONS.edit}</button>
           <button class="btn btn-danger-ghost btn-sm btn-icon" data-action="agent-delete" data-id="${escAttr(agent.id)}" title="Delete" aria-label="Delete">${ICONS.trash}</button>
@@ -692,7 +659,7 @@
             <a class="btn btn-ghost btn-sm" data-link href="/swarm">Manage swarm ${ICONS.arrowRight}</a>
           </div>
           ${state.agents.length ? `<div class="agent-grid">${state.agents.map(a => agentCardHTML(a, false)).join('')}</div>` : `
-            <div class="card"><div class="empty-state"><div class="icon">${ICONS.swarm}</div><h3>Build your swarm</h3><p>Add a Pi agent with its own provider, model and sandbox configuration.</p><button class="btn btn-primary btn-sm" data-action="new-agent">${ICONS.plus} Add agent</button></div></div>`}
+            <div class="card"><div class="empty-state"><div class="icon">${ICONS.swarm}</div><h3>Build your swarm</h3><p>Add a Pi agent with its own sandbox image, env vars and config files.</p><button class="btn btn-primary btn-sm" data-action="new-agent">${ICONS.plus} Add agent</button></div></div>`}
         </section>
         <aside style="display:flex;flex-direction:column;gap:16px">
           <section class="card">
@@ -894,7 +861,8 @@
             <div class="card-body">
               <div class="kv-list">
                 <div class="kv-row"><span class="k">Agent</span><span class="v">${esc(agent?.name || task.agentName || '—')}</span></div>
-                <div class="kv-row"><span class="k">Model</span><span class="v mono">${esc(agent ? agent.provider + ' / ' + agent.model : '—')}</span></div>
+                <div class="kv-row"><span class="k">Role</span><span class="v">${esc(agent?.role || '—')}</span></div>
+                ${task.steerOf ? `<div class="kv-row"><span class="k">Steer of</span><span class="v mono">${esc(task.steerOf)}</span></div>` : ''}
                 <div class="kv-row"><span class="k">Status</span><span class="v">${esc(s.label)}</span></div>
                 <div class="kv-row"><span class="k">Sandbox</span><span class="v mono">${esc(task.sandboxId || '—')}</span></div>
                 <div class="kv-row"><span class="k">Started</span><span class="v">${esc(formatDate(task.startedAt))}</span></div>
@@ -915,6 +883,16 @@
               </div>
             </div>
           </section>
+          ${task.status === 'running' ? `
+          <section class="card">
+            <div class="card-header"><div><h2>Steer agent</h2><div class="sub">Interrupt this run and send a new instruction in the same Pi session.</div></div></div>
+            <div class="card-body">
+              <form id="steer-form" data-agent-id="${escAttr(task.agentId)}">
+                <textarea class="textarea" name="message" rows="3" placeholder="Stop and do this instead…" required></textarea>
+                <div style="margin-top:8px;display:flex;justify-content:flex-end"><button class="btn btn-primary btn-sm" type="submit">${ICONS.play} Steer</button></div>
+              </form>
+            </div>
+          </section>` : ''}
           ${task.error ? `<div class="form-error" style="margin-top:0">${esc(task.error)}</div>` : ''}
         </aside>
       </div>`;
@@ -922,38 +900,46 @@
 
   function settingsHTML() {
     const origin = location.origin;
-    const curlSnippet = `# Create an agent — all sandbox and model config is passed in the request
+    const curlSnippet = `# Create an agent — sandbox, env and files are passed in the request
 curl -X POST '${origin}/api/v1/agents' \\
-  -H 'X-API-Key: $A3S_API_KEY' \\
+  -H 'X-API-Key: $ORCHESTRATOR_API_KEY' \\
   -H 'Content-Type: application/json' \\
   -d '{
     "name":"Adam","role":"Builder",
-    "provider":"vercel-ai-gateway","model":"deepseek/deepseek-v4.1-flash-1214",
-    "apiKey":"$PROVIDER_API_KEY",
     "image":"ghcr.io/cainiaocome/a3s-agent/adam:latest",
-    "env":{"EDITOR":"nano"},
-    "files":[{"path":"/workspace/notes.md","content":"hello","mode":"0644"}],
+    "env":{"CORALBRICKS_API_KEY":"'"$PROVIDER_API_KEY"'","EDITOR":"nano"},
+    "files":[
+      {"path":"/root/.pi/agent/settings.json","content":"{\\"defaultProvider\\":\\"coralbricks\\",\\"defaultModel\\":\\"deepseek-v4.1-flash-fast\\",\\"defaultThinkingLevel\\":\\"high\\"}","mode":"0600"}
+    ],
     "resourceLimits":{"cpu":"1","memory":"1Gi"}
   }'
 
 # Configure an existing agent
 curl -X PATCH '${origin}/api/v1/agents/<agent-id>' \\
-  -H 'X-API-Key: $A3S_API_KEY' \\
+  -H 'X-API-Key: $ORCHESTRATOR_API_KEY' \\
   -H 'Content-Type: application/json' \\
-  -d '{"model":"deepseek/deepseek-v4.1-flash-1214","systemPrompt":"You are a careful builder."}'
+  -d '{"systemPrompt":"You are a careful builder."}'
 
-# Start its sandbox
+# Start its sandbox and send a message
 curl -X POST '${origin}/api/v1/agents/<agent-id>/start' \\
-  -H 'X-API-Key: $A3S_API_KEY'
+  -H 'X-API-Key: $ORCHESTRATOR_API_KEY'
 
-# Dispatch a task
-curl -X POST '${origin}/api/v1/tasks' \\
-  -H 'X-API-Key: $A3S_API_KEY' \\
+curl -X POST '${origin}/api/v1/agents/<agent-id>/messages' \\
+  -H 'X-API-Key: $ORCHESTRATOR_API_KEY' \\
   -H 'Content-Type: application/json' \\
-  -d '{"agentId":"<agent-id>","prompt":"Create hello.py and run it."}'
+  -d '{"message":"Create hello.py and run it.","mode":"auto"}'
+
+# Execute a one-shot command or get a container shell command
+curl -X POST '${origin}/api/v1/agents/<agent-id>/exec' \\
+  -H 'X-API-Key: $ORCHESTRATOR_API_KEY' \\
+  -H 'Content-Type: application/json' \\
+  -d '{"command":"ls -la /workspace"}'
+
+curl '${origin}/api/v1/agents/<agent-id>/shell' \\
+  -H 'X-API-Key: $ORCHESTRATOR_API_KEY'
 
 # Watch live task events (SSE)
-curl -N '${origin}/api/v1/events?api_key=$A3S_API_KEY'`;
+curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
     return `
       <div class="settings-grid">
         <section class="card">
@@ -988,7 +974,7 @@ curl -N '${origin}/api/v1/events?api_key=$A3S_API_KEY'`;
         <section class="card" style="grid-column:1/-1">
           <div class="card-header"><div><h2>Security model</h2><div class="sub">Keys and sandbox configuration</div></div></div>
           <div class="card-body muted" style="font-size:12px;line-height:1.65">
-            The orchestrator never exposes the OpenSandbox socket. It talks to the sandbox lifecycle server with <span class="mono">OPEN_SANDBOX_API_KEY</span>, passes each agent's provider key to Pi only inside the sandbox command environment, and masks stored keys from API responses. Agent provider keys live in the orchestrator data volume, not in this UI bundle.
+            The orchestrator never exposes the OpenSandbox socket. It talks to the sandbox lifecycle server with <span class="mono">OPEN_SANDBOX_API_KEY</span>. Agent env vars and files are injected into the agent sandbox; sensitive env values (such as <span class="mono">*_API_KEY</span> or <span class="mono">*_TOKEN</span>) are masked as <span class="mono">********</span> in API responses. Files are returned verbatim, so keep credentials in env vars rather than files.
           </div>
         </section>
       </div>`;
@@ -1215,7 +1201,7 @@ curl -N '${origin}/api/v1/events?api_key=$A3S_API_KEY'`;
     } catch (err) {
       if (err.status === 401) {
         state.authed = false;
-        state.authError = 'That API key was not accepted. Check A3S_API_KEY in env/dev.env.';
+        state.authError = 'That API key was not accepted. Check ORCHESTRATOR_API_KEY in env/dev.env.';
         render();
       } else {
         state.authed = false;
@@ -1273,11 +1259,6 @@ curl -N '${origin}/api/v1/events?api_key=$A3S_API_KEY'`;
       name: String(fd.get('name') || '').trim(),
       role: String(fd.get('role') || '').trim(),
       description: String(fd.get('description') || '').trim(),
-      provider: String(fd.get('provider') || '').trim(),
-      model: String(fd.get('model') || '').trim(),
-      thinking: String(fd.get('thinking') || '').trim(),
-      baseUrl: String(fd.get('baseUrl') || '').trim(),
-      apiKeyEnv: String(fd.get('apiKeyEnv') || '').trim(),
       systemPrompt: String(fd.get('systemPrompt') || '').trim(),
       image: String(fd.get('image') || '').trim(),
       env: {},
@@ -1307,11 +1288,7 @@ curl -N '${origin}/api/v1/events?api_key=$A3S_API_KEY'`;
     const memory = String(fd.get('memory') || '').trim();
     if (cpu) payload.resourceLimits.cpu = cpu;
     if (memory) payload.resourceLimits.memory = memory;
-    const apiKey = String(fd.get('apiKey') || '').trim();
-    if (apiKey) payload.apiKey = apiKey;
-    if (editing && fd.get('clearApiKey')) payload.clearApiKey = true;
     if (!payload.name) { state.modal = { ...state.modal, error: 'Name is required.' }; renderModal(); return; }
-    if (!payload.provider || !payload.model) { state.modal = { ...state.modal, error: 'Provider and model are required.' }; renderModal(); return; }
     if (!payload.image) { state.modal = { ...state.modal, error: 'Sandbox image is required.' }; renderModal(); return; }
     state.modal = { ...state.modal, busy: true, error: '' };
     renderModal();
@@ -1341,6 +1318,24 @@ curl -N '${origin}/api/v1/events?api_key=$A3S_API_KEY'`;
     }
   }
 
+  async function handleSteerSubmit(form) {
+    const fd = new FormData(form);
+    const agentId = form.dataset.agentId;
+    const message = String(fd.get('message') || '').trim();
+    if (!message) { toast('Write a steering message', 'error'); return; }
+    try {
+      const task = await api('/api/v1/agents/' + encodeURIComponent(agentId) + '/messages', {
+        method: 'POST',
+        body: { message, mode: 'steer' },
+      });
+      upsertTaskSummary({ ...task, eventCount: 0 });
+      toast('Steering message queued', 'success');
+      navigate('/tasks/' + encodeURIComponent(task.id));
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  }
+
   async function handleAction(action, el) {
     if (action === 'modal-backdrop' && el.target !== el) return;
     switch (action) {
@@ -1353,6 +1348,17 @@ curl -N '${origin}/api/v1/events?api_key=$A3S_API_KEY'`;
         return;
       case 'new-agent':
         openModal({ type: 'agent', agentId: null });
+        return;
+      case 'agent-shell':
+        withBusy('shell:' + el.dataset.id, async () => {
+          const info = await api('/api/v1/agents/' + encodeURIComponent(el.dataset.id) + '/shell');
+          try {
+            await navigator.clipboard.writeText(info.command);
+            toast('Copied shell command: ' + info.command, 'success');
+          } catch (_) {
+            window.prompt('Container shell command', info.command);
+          }
+        }).catch(err => toast(err.message, 'error'));
         return;
       case 'agent-edit':
         openModal({ type: 'agent', agentId: el.dataset.id });
@@ -1467,6 +1473,8 @@ curl -N '${origin}/api/v1/events?api_key=$A3S_API_KEY'`;
       handleTaskSubmit(form);
     } else if (form.id === 'agent-form') {
       handleAgentSubmit(form);
+    } else if (form.id === 'steer-form') {
+      handleSteerSubmit(form);
     }
   });
 

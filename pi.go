@@ -10,63 +10,6 @@ type piRunState struct {
 	usage     Usage
 }
 
-func apiKeyEnvForProvider(provider string) string {
-	switch strings.ToLower(strings.TrimSpace(provider)) {
-	case "openai":
-		return "OPENAI_API_KEY"
-	case "openai-codex":
-		return "OPENAI_API_KEY"
-	case "anthropic":
-		return "ANTHROPIC_API_KEY"
-	case "azure", "azure-openai-responses":
-		return "AZURE_OPENAI_API_KEY"
-	case "google", "gemini":
-		return "GEMINI_API_KEY"
-	case "google-vertex":
-		return "GOOGLE_API_KEY"
-	case "deepseek":
-		return "DEEPSEEK_API_KEY"
-	case "openrouter":
-		return "OPENROUTER_API_KEY"
-	case "vercel-ai-gateway", "vercel", "ai-gateway":
-		return "AI_GATEWAY_API_KEY"
-	case "ollama-cloud", "ollama":
-		return "OLLAMA_API_KEY"
-	case "coralbricks":
-		return "CORALBRICKS_API_KEY"
-	case "groq":
-		return "GROQ_API_KEY"
-	case "cerebras":
-		return "CEREBRAS_API_KEY"
-	case "xai":
-		return "XAI_API_KEY"
-	case "mistral":
-		return "MISTRAL_API_KEY"
-	case "nvidia":
-		return "NVIDIA_API_KEY"
-	case "moonshotai", "kimi-coding":
-		return "MOONSHOT_API_KEY"
-	case "minimax":
-		return "MINIMAX_API_KEY"
-	case "zai":
-		return "ZAI_API_KEY"
-	case "qwen-token-plan", "qwen-token-plan-cn", "qwen-token-plan-individual", "qwen-token-plan-individual-cn":
-		return "QWEN_TOKEN_PLAN_API_KEY"
-	case "xiaomi":
-		return "XIAOMI_API_KEY"
-	case "huggingface":
-		return "HF_TOKEN"
-	case "fireworks":
-		return "FIREWORKS_API_KEY"
-	case "together":
-		return "TOGETHER_API_KEY"
-	case "github-copilot":
-		return "COPILOT_GITHUB_TOKEN"
-	default:
-		return "PI_API_KEY"
-	}
-}
-
 func toInt(v any) int {
 	switch n := v.(type) {
 	case float64:

@@ -26,19 +26,19 @@ func envOr(key, fallback string) string {
 
 func LoadConfig() Config {
 	maxParallel := 4
-	if raw := strings.TrimSpace(os.Getenv("A3S_MAX_PARALLEL")); raw != "" {
+	if raw := strings.TrimSpace(os.Getenv("ORCHESTRATOR_MAX_PARALLEL")); raw != "" {
 		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
 			maxParallel = n
 		}
 	}
 	return Config{
-		Addr:                envOr("A3S_ADDR", "0.0.0.0:4321"),
-		StatePath:           envOr("A3S_STATE_PATH", "/data/state.json"),
-		APIKey:              strings.TrimSpace(os.Getenv("A3S_API_KEY")),
+		Addr:                envOr("ORCHESTRATOR_ADDR", "0.0.0.0:4321"),
+		StatePath:           envOr("ORCHESTRATOR_STATE_PATH", "/data/state.json"),
+		APIKey:              strings.TrimSpace(os.Getenv("ORCHESTRATOR_API_KEY")),
 		SandboxDomain:       envOr("OPEN_SANDBOX_DOMAIN", "opensandbox-server:8080"),
 		SandboxProtocol:     envOr("OPEN_SANDBOX_PROTOCOL", "http"),
 		SandboxAPIKey:       strings.TrimSpace(os.Getenv("OPEN_SANDBOX_API_KEY")),
-		SandboxEndpointHost: envOr("A3S_SANDBOX_ENDPOINT_HOST", "host.docker.internal"),
+		SandboxEndpointHost: envOr("ORCHESTRATOR_SANDBOX_ENDPOINT_HOST", "host.docker.internal"),
 		MaxParallel:         maxParallel,
 	}
 }

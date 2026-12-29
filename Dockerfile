@@ -16,8 +16,8 @@ RUN apt-get update \
 
 COPY --from=build /out/a3s-orchestrator /usr/local/bin/a3s-orchestrator
 
-ENV A3S_ADDR=0.0.0.0:4321
-ENV A3S_STATE_PATH=/data/state.json
+ENV ORCHESTRATOR_ADDR=0.0.0.0:4321
+ENV ORCHESTRATOR_STATE_PATH=/data/state.json
 
 EXPOSE 4321
 VOLUME ["/data"]

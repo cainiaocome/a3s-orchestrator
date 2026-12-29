@@ -12,6 +12,19 @@ import (
 	opensandbox "github.com/alibaba/OpenSandbox/sdks/sandbox/go"
 )
 
+func agentBaseEnv(agent Agent) map[string]string {
+	env := map[string]string{
+		"ORCHESTRATOR_AGENT_ID":   agent.ID,
+		"ORCHESTRATOR_AGENT_NAME": agent.Name,
+		"HOME":                    "/root",
+		"PI_SKIP_VERSION_CHECK":   "1",
+	}
+	for k, v := range agent.Env {
+		env[k] = v
+	}
+	return env
+}
+
 func copyNonEmptyMap(in map[string]string) map[string]string {
 	if len(in) == 0 {
 		return nil

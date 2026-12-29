@@ -43,6 +43,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/agents/{id}", s.auth(s.handleDeleteAgent))
 	mux.HandleFunc("POST /api/v1/agents/{id}/start", s.auth(s.handleStartAgent))
 	mux.HandleFunc("POST /api/v1/agents/{id}/stop", s.auth(s.handleStopAgent))
+	mux.HandleFunc("POST /api/v1/agents/{id}/messages", s.auth(s.handleAgentMessage))
+	mux.HandleFunc("POST /api/v1/agents/{id}/exec", s.auth(s.handleAgentExec))
+	mux.HandleFunc("GET /api/v1/agents/{id}/shell", s.auth(s.handleAgentShell))
 	mux.HandleFunc("POST /api/v1/agents/{id}/tasks", s.auth(s.handleCreateAgentTask))
 
 	mux.HandleFunc("GET /api/v1/tasks", s.auth(s.handleListTasks))
@@ -156,17 +159,6 @@ type Overview struct {
 	Agents      []AgentView   `json:"agents"`
 	RecentTasks []TaskSummary `json:"recentTasks"`
 	MaxParallel int           `json:"maxParallel"`
-}
-
-var providerPresets = []map[string]string{
-	{"id": "vercel-ai-gateway", "label": "Vercel AI Gateway", "env": "AI_GATEWAY_API_KEY"},
-	{"id": "ollama-cloud", "label": "Ollama Cloud", "env": "OLLAMA_API_KEY"},
-	{"id": "openai", "label": "OpenAI", "env": "OPENAI_API_KEY"},
-	{"id": "anthropic", "label": "Anthropic", "env": "ANTHROPIC_API_KEY"},
-	{"id": "openrouter", "label": "OpenRouter", "env": "OPENROUTER_API_KEY"},
-	{"id": "deepseek", "label": "DeepSeek", "env": "DEEPSEEK_API_KEY"},
-	{"id": "google", "label": "Google Gemini", "env": "GEMINI_API_KEY"},
-	{"id": "coralbricks", "label": "Coralbricks", "env": "CORALBRICKS_API_KEY"},
 }
 
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
@@ -305,16 +297,37 @@ func cleanPlatform(in *AgentPlatform) *AgentPlatform {
 	return &AgentPlatform{OS: osName, Arch: arch}
 }
 
+func validateEnvValues(env map[string]string) error {
+	for k, v := range env {
+		if v == redactedEnvValue {
+			return fmt.Errorf("env %s cannot use the redacted placeholder", k)
+		}
+	}
+	return nil
+}
+
+func mergeEnvPatch(old map[string]string, incoming map[string]string) (map[string]string, error) {
+	cleaned := cleanEnvMap(incoming)
+	for k, v := range cleaned {
+		if v != redactedEnvValue {
+			continue
+		}
+		if !isSensitiveEnvKey(k) {
+			return nil, fmt.Errorf("env %s cannot use the redacted placeholder", k)
+		}
+		oldValue := old[k]
+		if oldValue == "" {
+			return nil, fmt.Errorf("env %s uses the redacted placeholder but has no stored value", k)
+		}
+		cleaned[k] = oldValue
+	}
+	return cleaned, nil
+}
+
 type agentInput struct {
 	Name             string            `json:"name"`
 	Role             string            `json:"role"`
 	Description      string            `json:"description"`
-	Provider         string            `json:"provider"`
-	Model            string            `json:"model"`
-	Thinking         string            `json:"thinking"`
-	BaseURL          string            `json:"baseUrl"`
-	APIKey           string            `json:"apiKey"`
-	APIKeyEnv        string            `json:"apiKeyEnv"`
 	SystemPrompt     string            `json:"systemPrompt"`
 	Image            string            `json:"image"`
 	Entrypoint       []string          `json:"entrypoint"`
@@ -341,16 +354,6 @@ func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 	if role == "" {
 		role = "Agent"
 	}
-	provider := strings.TrimSpace(in.Provider)
-	if provider == "" {
-		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "provider is required")
-		return
-	}
-	model := strings.TrimSpace(in.Model)
-	if model == "" {
-		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "model is required")
-		return
-	}
 	image := strings.TrimSpace(in.Image)
 	if image == "" {
 		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "image is required")
@@ -360,22 +363,21 @@ func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
+	env := cleanEnvMap(in.Env)
+	if err := validateEnvValues(env); err != nil {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
 	now := time.Now().UTC()
 	agent := &Agent{
 		ID:               newID("agt"),
 		Name:             name,
 		Role:             role,
 		Description:      strings.TrimSpace(in.Description),
-		Provider:         provider,
-		Model:            model,
-		Thinking:         strings.TrimSpace(in.Thinking),
-		BaseURL:          strings.TrimSpace(in.BaseURL),
-		APIKey:           strings.TrimSpace(in.APIKey),
-		APIKeyEnv:        strings.TrimSpace(in.APIKeyEnv),
 		SystemPrompt:     strings.TrimSpace(in.SystemPrompt),
 		Image:            image,
 		Entrypoint:       copyStrings(in.Entrypoint),
-		Env:              cleanEnvMap(in.Env),
+		Env:              env,
 		Files:            copyAgentFiles(in.Files),
 		ResourceLimits:   cleanMap(in.ResourceLimits),
 		ResourceRequests: cleanMap(in.ResourceRequests),
@@ -399,13 +401,6 @@ type agentPatch struct {
 	Name             *string            `json:"name"`
 	Role             *string            `json:"role"`
 	Description      *string            `json:"description"`
-	Provider         *string            `json:"provider"`
-	Model            *string            `json:"model"`
-	Thinking         *string            `json:"thinking"`
-	BaseURL          *string            `json:"baseUrl"`
-	APIKey           *string            `json:"apiKey"`
-	APIKeyEnv        *string            `json:"apiKeyEnv"`
-	ClearAPIKey      bool               `json:"clearApiKey"`
 	SystemPrompt     *string            `json:"systemPrompt"`
 	Image            *string            `json:"image"`
 	Entrypoint       *[]string          `json:"entrypoint"`
@@ -443,37 +438,6 @@ func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
 		if in.Description != nil {
 			a.Description = strings.TrimSpace(*in.Description)
 		}
-		if in.Provider != nil {
-			p := strings.TrimSpace(*in.Provider)
-			if p == "" {
-				return fmt.Errorf("provider cannot be empty")
-			}
-			a.Provider = p
-		}
-		if in.Model != nil {
-			m := strings.TrimSpace(*in.Model)
-			if m == "" {
-				return fmt.Errorf("model cannot be empty")
-			}
-			a.Model = m
-		}
-		if in.Thinking != nil {
-			a.Thinking = strings.TrimSpace(*in.Thinking)
-		}
-		if in.BaseURL != nil {
-			a.BaseURL = strings.TrimSpace(*in.BaseURL)
-		}
-		if in.APIKeyEnv != nil {
-			a.APIKeyEnv = strings.TrimSpace(*in.APIKeyEnv)
-		}
-		if in.APIKey != nil {
-			if key := strings.TrimSpace(*in.APIKey); key != "" {
-				a.APIKey = key
-			}
-		}
-		if in.ClearAPIKey {
-			a.APIKey = ""
-		}
 		if in.SystemPrompt != nil {
 			a.SystemPrompt = strings.TrimSpace(*in.SystemPrompt)
 		}
@@ -488,7 +452,11 @@ func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
 			a.Entrypoint = copyStrings(*in.Entrypoint)
 		}
 		if in.Env != nil {
-			a.Env = cleanEnvMap(*in.Env)
+			env, err := mergeEnvPatch(a.Env, *in.Env)
+			if err != nil {
+				return err
+			}
+			a.Env = env
 		}
 		if in.Files != nil {
 			if err := validateAgentFiles(*in.Files); err != nil {
@@ -617,6 +585,47 @@ type taskInput struct {
 	Prompt  string `json:"prompt"`
 }
 
+type messageInput struct {
+	Message string `json:"message"`
+	Title   string `json:"title"`
+	Mode    string `json:"mode"`
+}
+
+func defaultTaskTitle(prompt string) string {
+	title := prompt
+	if idx := strings.IndexAny(title, "\n\r"); idx >= 0 {
+		title = title[:idx]
+	}
+	if len(title) > 80 {
+		title = title[:77] + "..."
+	}
+	return title
+}
+
+func (s *Server) enqueueTask(agent Agent, prompt, title, steerOf string) (Task, error) {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = defaultTaskTitle(prompt)
+	}
+	task := &Task{
+		ID:        newID("tsk"),
+		Title:     title,
+		Prompt:    prompt,
+		AgentID:   agent.ID,
+		AgentName: agent.Name,
+		SteerOf:   steerOf,
+		Status:    TaskStatusQueued,
+		CreatedAt: time.Now().UTC(),
+	}
+	saved, err := s.store.AddTask(task)
+	if err != nil {
+		return Task{}, err
+	}
+	s.orch.BroadcastTask(saved)
+	s.orch.Wake()
+	return saved, nil
+}
+
 func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 	s.createTask(w, r, "")
 }
@@ -655,32 +664,50 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request, agentIDOverr
 		}
 		agent, _ = s.store.GetAgent(agents[0].ID)
 	}
-	title := strings.TrimSpace(in.Title)
-	if title == "" {
-		title = prompt
-		if idx := strings.IndexAny(title, "\n\r"); idx >= 0 {
-			title = title[:idx]
-		}
-		if len(title) > 80 {
-			title = title[:77] + "..."
-		}
-	}
-	task := &Task{
-		ID:        newID("tsk"),
-		Title:     title,
-		Prompt:    prompt,
-		AgentID:   agent.ID,
-		AgentName: agent.Name,
-		Status:    TaskStatusQueued,
-		CreatedAt: time.Now().UTC(),
-	}
-	saved, err := s.store.AddTask(task)
+	saved, err := s.enqueueTask(agent, prompt, in.Title, "")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
 	}
-	s.orch.BroadcastTask(saved)
-	s.orch.Wake()
+	writeJSON(w, http.StatusCreated, saved)
+}
+
+func (s *Server) handleAgentMessage(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	agent, ok := s.store.GetAgent(id)
+	if !ok {
+		writeError(w, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
+		return
+	}
+	var in messageInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	message := strings.TrimSpace(in.Message)
+	if message == "" {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "message is required")
+		return
+	}
+	mode := strings.ToLower(strings.TrimSpace(in.Mode))
+	if mode == "" {
+		mode = "auto"
+	}
+	if mode != "auto" && mode != "queue" && mode != "steer" && mode != "follow_up" {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "mode must be auto, queue, steer or follow_up")
+		return
+	}
+	steerOf := ""
+	if mode == "steer" || (mode == "auto" && s.orch.BusyTaskID(id) != "") {
+		steerOf = s.orch.BusyTaskID(id)
+		if steerOf != "" {
+			_, _ = s.orch.CancelTask(steerOf)
+		}
+	}
+	saved, err := s.enqueueTask(agent, message, in.Title, steerOf)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
 	writeJSON(w, http.StatusCreated, saved)
 }
 

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -76,6 +75,12 @@ func (o *Orchestrator) Wake() {
 	case o.wake <- struct{}{}:
 	default:
 	}
+}
+
+func (o *Orchestrator) BusyTaskID(agentID string) string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.busyAgents[agentID]
 }
 
 func (o *Orchestrator) BroadcastAgent(a Agent) {
@@ -294,15 +299,7 @@ func (o *Orchestrator) ensureSandbox(ctx context.Context, agent Agent) (*opensan
 		}
 		return nil, err
 	}
-	env := map[string]string{
-		"A3S_AGENT_ID":          agent.ID,
-		"A3S_AGENT_NAME":        agent.Name,
-		"HOME":                  "/root",
-		"PI_SKIP_VERSION_CHECK": "1",
-	}
-	for k, v := range agent.Env {
-		env[k] = v
-	}
+	env := agentBaseEnv(agent)
 	metadata := copyStringMap(agent.Metadata)
 	if metadata == nil {
 		metadata = map[string]string{}
@@ -517,21 +514,6 @@ func (o *Orchestrator) prepareWorkspace(ctx context.Context, sb *opensandbox.San
 	}); err != nil {
 		return fmt.Errorf("upload system prompt: %w", err)
 	}
-	providers := map[string]any{}
-	if strings.TrimSpace(agent.BaseURL) != "" {
-		providers[agent.Provider] = map[string]any{"baseUrl": strings.TrimSpace(agent.BaseURL)}
-	}
-	models := map[string]any{"providers": providers}
-	modelsJSON, err := json.Marshal(models)
-	if err != nil {
-		return err
-	}
-	if err := sb.UploadFile(ctx, strings.NewReader(string(modelsJSON)), opensandbox.UploadFileOptions{
-		FileName: "models.json",
-		Metadata: opensandbox.FileMetadata{Path: "/root/.pi/agent/models.json", Mode: 600},
-	}); err != nil {
-		return fmt.Errorf("upload models.json: %w", err)
-	}
 	return nil
 }
 
@@ -545,7 +527,7 @@ func (o *Orchestrator) runTask(ctx context.Context, taskID string, agent Agent) 
 	if !ok {
 		return
 	}
-	o.appendTaskEvent(taskID, Event{Type: "status", Text: "Starting task on " + agent.Name + " (" + agent.Provider + "/" + agent.Model + ")"})
+	o.appendTaskEvent(taskID, Event{Type: "status", Text: "Starting task on " + agent.Name})
 
 	failTask := func(msg string, exitCode *int) {
 		now := time.Now().UTC()
@@ -609,34 +591,15 @@ func (o *Orchestrator) runTask(ctx context.Context, taskID string, agent Agent) 
 		"pi",
 		"--mode", "json",
 		"--approve",
-		"--provider", agent.Provider,
-		"--model", agent.Model,
 		"--append-system-prompt", "/workspace/.a3s/system-prompt.md",
 		"--session-dir", "/workspace/.a3s/sessions",
 		"--session-id", "agent-" + agent.ID,
 		"--name", agent.Name,
+		"--", task.Prompt,
 	}
-	if strings.TrimSpace(agent.Thinking) != "" {
-		args = append(args, "--thinking", strings.TrimSpace(agent.Thinking))
-	}
-	args = append(args, "--", task.Prompt)
 
-	envs := map[string]string{
-		"HOME":                  "/root",
-		"PI_SKIP_VERSION_CHECK": "1",
-		"NO_COLOR":              "1",
-	}
-	for k, v := range agent.Env {
-		envs[k] = v
-	}
-	apiKey := strings.TrimSpace(agent.APIKey)
-	if apiKey != "" {
-		envName := strings.TrimSpace(agent.APIKeyEnv)
-		if envName == "" {
-			envName = apiKeyEnvForProvider(agent.Provider)
-		}
-		envs[envName] = apiKey
-	}
+	envs := agentBaseEnv(agent)
+	envs["NO_COLOR"] = "1"
 
 	st := &piRunState{}
 	var stderrTail strings.Builder

@@ -1,6 +1,9 @@
 package main
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 const (
 	AgentStatusStopped  = "stopped"
@@ -36,12 +39,6 @@ type Agent struct {
 	Name             string            `json:"name"`
 	Role             string            `json:"role"`
 	Description      string            `json:"description,omitempty"`
-	Provider         string            `json:"provider"`
-	Model            string            `json:"model"`
-	Thinking         string            `json:"thinking,omitempty"`
-	BaseURL          string            `json:"baseUrl,omitempty"`
-	APIKey           string            `json:"apiKey,omitempty"`
-	APIKeyEnv        string            `json:"apiKeyEnv,omitempty"`
 	SystemPrompt     string            `json:"systemPrompt,omitempty"`
 	Image            string            `json:"image"`
 	Entrypoint       []string          `json:"entrypoint,omitempty"`
@@ -60,18 +57,12 @@ type Agent struct {
 	LastActiveAt     *time.Time        `json:"lastActiveAt,omitempty"`
 }
 
-// AgentView is the API-safe representation: it never exposes the stored API key.
+// AgentView is the API-safe representation: sensitive env values are masked.
 type AgentView struct {
 	ID               string            `json:"id"`
 	Name             string            `json:"name"`
 	Role             string            `json:"role"`
 	Description      string            `json:"description,omitempty"`
-	Provider         string            `json:"provider"`
-	Model            string            `json:"model"`
-	Thinking         string            `json:"thinking,omitempty"`
-	BaseURL          string            `json:"baseUrl,omitempty"`
-	HasAPIKey        bool              `json:"hasApiKey"`
-	APIKeyEnv        string            `json:"apiKeyEnv,omitempty"`
 	SystemPrompt     string            `json:"systemPrompt,omitempty"`
 	Image            string            `json:"image"`
 	Entrypoint       []string          `json:"entrypoint,omitempty"`
@@ -88,6 +79,36 @@ type AgentView struct {
 	CreatedAt        time.Time         `json:"createdAt"`
 	UpdatedAt        time.Time         `json:"updatedAt"`
 	LastActiveAt     *time.Time        `json:"lastActiveAt,omitempty"`
+}
+
+const redactedEnvValue = "********"
+
+func isSensitiveEnvKey(key string) bool {
+	k := strings.ToUpper(strings.TrimSpace(key))
+	if k == "" {
+		return false
+	}
+	for _, marker := range []string{"API_KEY", "APIKEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL"} {
+		if strings.Contains(k, marker) {
+			return true
+		}
+	}
+	return strings.HasSuffix(k, "_KEY") || strings.HasSuffix(k, "_AUTH")
+}
+
+func maskEnv(in map[string]string) map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		if isSensitiveEnvKey(k) && v != "" {
+			out[k] = redactedEnvValue
+		} else {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 func copyStringMap(in map[string]string) map[string]string {
@@ -129,16 +150,10 @@ func (a Agent) View() AgentView {
 		Name:             a.Name,
 		Role:             a.Role,
 		Description:      a.Description,
-		Provider:         a.Provider,
-		Model:            a.Model,
-		Thinking:         a.Thinking,
-		BaseURL:          a.BaseURL,
-		HasAPIKey:        a.APIKey != "",
-		APIKeyEnv:        a.APIKeyEnv,
 		SystemPrompt:     a.SystemPrompt,
 		Image:            a.Image,
 		Entrypoint:       copyStrings(a.Entrypoint),
-		Env:              copyStringMap(a.Env),
+		Env:              maskEnv(a.Env),
 		Files:            copyAgentFiles(a.Files),
 		ResourceLimits:   copyStringMap(a.ResourceLimits),
 		ResourceRequests: copyStringMap(a.ResourceRequests),
@@ -198,6 +213,7 @@ type Task struct {
 	Prompt     string     `json:"prompt"`
 	AgentID    string     `json:"agentId"`
 	AgentName  string     `json:"agentName,omitempty"`
+	SteerOf    string     `json:"steerOf,omitempty"`
 	Status     string     `json:"status"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	StartedAt  *time.Time `json:"startedAt,omitempty"`
@@ -215,6 +231,7 @@ type TaskSummary struct {
 	Title      string     `json:"title"`
 	AgentID    string     `json:"agentId"`
 	AgentName  string     `json:"agentName,omitempty"`
+	SteerOf    string     `json:"steerOf,omitempty"`
 	Status     string     `json:"status"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	StartedAt  *time.Time `json:"startedAt,omitempty"`
@@ -232,6 +249,7 @@ func (t Task) Summary() TaskSummary {
 		Title:      t.Title,
 		AgentID:    t.AgentID,
 		AgentName:  t.AgentName,
+		SteerOf:    t.SteerOf,
 		Status:     t.Status,
 		CreatedAt:  t.CreatedAt,
 		StartedAt:  t.StartedAt,
