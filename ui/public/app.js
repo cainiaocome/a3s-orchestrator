@@ -48,8 +48,16 @@
     projects: [],
     agents: [],
     sessions: [],
+    sessionsTotal: 0,
+    recentSessions: [],
+    sessionList: null,
+    sessionListTotal: 0,
+    sessionListNextCursor: '',
+    sessionListHasMore: false,
+    sessionListReq: 0,
+    sessionSearch: '',
     maxParallel: 4,
-    version: '0.4.0',
+    version: '0.5.0',
     activeSessionId: null,
     activeSession: null,
     sessionLoading: false,
@@ -64,6 +72,9 @@
     renderPending: false,
     stickBottom: false,
     transcriptScrolledUp: false,
+    transcriptAnchor: null,
+    deltaTimer: null,
+    resyncTimer: null,
     composerDraft: '',
     composerAttachments: [],
     composerSessionId: null,
@@ -269,6 +280,15 @@
 
   function sessionById(id) {
     return state.sessions.find(s => s.id === id) || null;
+  }
+
+  function sessionListItems() {
+    return state.sessionList || state.sessions;
+  }
+
+  function findInSessionList(id) {
+    if (!state.sessionList) return null;
+    return state.sessionList.find(s => s.id === id) || null;
   }
 
   function projectAgents(projectId) {
@@ -793,7 +813,7 @@
           ${navItem('dashboard', 'Dashboard', 'dashboard')}
           ${navItem('inbox', 'Inbox', 'inbox', inboxData().attentionCount)}
           ${navItem('projects', 'Projects', 'project', state.projects.length)}
-          ${navItem('sessions', 'Sessions', 'sessions', state.sessions.length)}
+          ${navItem('sessions', 'Sessions', 'sessions', state.sessionsTotal || state.sessions.length)}
           ${navItem('settings', 'Settings', 'settings')}
           <div class="nav-group-label">Your projects</div>
           <div class="swarm-list">
@@ -973,7 +993,7 @@
 
   function dashboardHTML() {
     const stats = computeStats();
-    const recent = state.sessions.slice().sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
+    const recent = (state.recentSessions.length ? state.recentSessions : state.sessions).slice().sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
     return `
       <div class="hero">
         <div class="hero-badges">
@@ -1393,33 +1413,39 @@
     const filters = [
       ['all', 'All'], ['running', 'Running'], ['queued', 'Queued'], ['idle', 'Idle'], ['error', 'Error'],
     ];
+    const listSource = sessionListItems();
     const projectScoped = state.projectFilter === 'all'
-      ? state.sessions
-      : state.sessions.filter(s => (agentById(s.agentId)?.projectId || '') === state.projectFilter);
+      ? listSource
+      : listSource.filter(s => (agentById(s.agentId)?.projectId || '') === state.projectFilter);
     const counts = {};
     for (const s of projectScoped) counts[s.status] = (counts[s.status] || 0) + 1;
     const filtered = state.sessionFilter === 'all' ? projectScoped : projectScoped.filter(s => s.status === state.sessionFilter);
     const sorted = filtered.slice().sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
+    const total = Number.isFinite(state.sessionListTotal) && state.sessionListTotal > 0 ? state.sessionListTotal : projectScoped.length;
     const projectFilters = state.projects.length ? `
       <div class="filter-row project-filter-row">
         <span class="filter-label">Project</span>
-        <button class="filter-btn ${state.projectFilter === 'all' ? 'active' : ''}" data-action="filter-project" data-filter="all">All projects <span class="count">${state.sessions.length}</span></button>
+        <button class="filter-btn ${state.projectFilter === 'all' ? 'active' : ''}" data-action="filter-project" data-filter="all">All projects <span class="count">${state.sessionsTotal || state.sessions.length}</span></button>
         ${state.projects.map(p => {
-          const count = state.sessions.filter(s => (agentById(s.agentId)?.projectId || '') === p.id).length;
-          return `<button class="filter-btn ${state.projectFilter === p.id ? 'active' : ''}" data-action="filter-project" data-filter="${escAttr(p.id)}">${esc(p.name)} <span class="count">${count}</span></button>`;
+          return `<button class="filter-btn ${state.projectFilter === p.id ? 'active' : ''}" data-action="filter-project" data-filter="${escAttr(p.id)}">${esc(p.name)}</button>`;
         }).join('')}
       </div>` : '';
+    const hasLoaded = state.sessionFilter !== 'all' || state.projectFilter !== 'all';
     return `
-      ${pageToolbarHTML('Sessions are owned by agents. Open an agent to start a new session; this view indexes them across projects.')}
+      ${pageToolbarHTML(
+        `Sessions are owned by agents. Open an agent to start a new session; this view indexes them across projects.`,
+        `<span class="hint">${formatNumber(total)} loaded/visible total</span>`
+      )}
       ${projectFilters}
       <div class="filter-row status-filter-row">
-        ${filters.map(([key, label]) => `<button class="filter-btn ${state.sessionFilter === key ? 'active' : ''}" data-action="filter-sessions" data-filter="${key}">${label}${key !== 'all' ? ` <span class="count">${counts[key] || 0}</span>` : ` <span class="count">${projectScoped.length}</span>`}</button>`).join('')}
+        ${filters.map(([key, label]) => `<button class="filter-btn ${state.sessionFilter === key ? 'active' : ''}" data-action="filter-sessions" data-filter="${key}">${label}${key !== 'all' ? ` <span class="count">${counts[key] || 0}</span>` : ` <span class="count">${total}</span>`}</button>`).join('')}
       </div>
       <div class="card">
         ${sorted.length ? `<div class="table-wrap"><table>
           <thead><tr><th>Session</th><th>Project</th><th>Agent</th><th>Status</th><th>Updated</th><th>Messages</th><th>Tokens</th></tr></thead>
           <tbody>${sorted.map(sessionRowHTML).join('')}</tbody>
-        </table></div>` : `<div class="empty-state"><div class="icon">${ICONS.sessions}</div><h3>${state.sessions.length ? 'No sessions in this view' : 'No sessions yet'}</h3><p>${state.sessions.length ? 'Try another filter to see more sessions.' : 'Open an agent from a project to start its first session.'}</p><a class="btn btn-outline btn-sm" data-link href="/projects">Browse projects</a></div>`}
+        </table></div>` : `<div class="empty-state"><div class="icon">${ICONS.sessions}</div><h3>${hasLoaded ? 'No sessions in this view' : 'No sessions yet'}</h3><p>${hasLoaded ? 'Try another filter to see more sessions.' : 'Open an agent from a project to start its first session.'}</p><a class="btn btn-outline btn-sm" data-link href="/projects">Browse projects</a></div>`}
+        ${state.sessionListHasMore ? `<div class="load-more-row"><button class="btn btn-outline btn-sm" data-action="load-more-sessions" ${state.busy.has('sessions:load-more') ? 'disabled' : ''}>${state.busy.has('sessions:load-more') ? '<span class="spinner"></span>Loading…' : 'Load more sessions'}</button><span class="hint">Showing ${sorted.length} of ${formatNumber(state.sessionListTotal || sorted.length)}</span></div>` : ''}
       </div>`;
   }
 
@@ -1548,15 +1574,15 @@
     if (session.status === 'running') {
       if (live.text) {
         parts.push(`
-          <div class="assistant-bubble">
+          <div class="assistant-bubble live-bubble" data-live-kind="text">
             <div class="bubble-label">${avatarHtml(agent || { name: agentLabel, id: session.agentId })} ${esc(agentLabel)}</div>
-            <div class="bubble-text markdown">${mdToHtml(live.text)}<span class="live-cursor"></span></div>
+            <div class="bubble-text markdown" id="live-bubble-text">${mdToHtml(live.text)}<span class="live-cursor"></span></div>
           </div>`);
       } else if (live.thinking) {
         parts.push(`
-          <details class="thinking-block" open>
+          <details class="thinking-block live-bubble" open data-live-kind="thinking">
             <summary>${ICONS.brain} Thinking…</summary>
-            <div class="bubble-text">${esc(live.thinking)}</div>
+            <div class="bubble-text" id="live-bubble-text">${esc(live.thinking)}</div>
           </details>`);
       } else if (!items.some(i => i.type === 'tool' && i.result === undefined)) {
         parts.push(`<div class="status-line"><span class="spinner"></span> Agent is working…</div>`);
@@ -1613,6 +1639,7 @@
         <div class="session-conversation">
           <div class="transcript-wrap">
             <section class="card transcript" id="transcript">
+              ${session.hasMoreEvents ? `<div class="transcript-more"><button class="btn btn-outline btn-sm" data-action="load-older-events" ${state.busy.has('events:' + session.id) ? 'disabled' : ''}>${state.busy.has('events:' + session.id) ? '<span class="spinner"></span>Loading…' : `Load older events${session.eventsTotal ? ` (${session.eventsTotal - (session.eventsTotal - (session.oldestEventSeq || 1))} earlier)` : ''}`}</button></div>` : ''}
               ${renderTimeline(session, agent)}
             </section>
             <button type="button" class="btn btn-primary btn-sm jump-latest" id="jump-latest" data-action="jump-latest" hidden>${ICONS.arrowDown} Jump to latest</button>
@@ -1920,7 +1947,10 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
     if (state.route.name === 'session' && state.activeSession) {
       const transcript = document.getElementById('transcript');
       if (transcript) {
-        if (state.transcriptScrolledUp && !state.stickBottom) {
+        if (state.transcriptAnchor) {
+          transcript.scrollTop = Math.max(0, transcript.scrollHeight - state.transcriptAnchor.fromBottom);
+          state.transcriptAnchor = null;
+        } else if (state.transcriptScrolledUp && !state.stickBottom) {
           transcript.scrollTop = Math.min(previousScrollTop, transcript.scrollHeight);
         } else {
           transcript.scrollTop = transcript.scrollHeight;
@@ -1944,25 +1974,90 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
     if (stickBottom) state.stickBottom = true;
     if (state.renderPending) return;
     state.renderPending = true;
-    requestAnimationFrame(() => {
+    setTimeout(() => {
       state.renderPending = false;
       render();
-    });
+    }, 33);
+  }
+
+  function updateLiveBubble(sessionId) {
+    if (state.route.name !== 'session' || state.activeSessionId !== sessionId) return;
+    const session = state.activeSession;
+    if (!session) return;
+    const live = state.live[sessionId] || {};
+    const existing = document.querySelector('#transcript .live-bubble');
+    if (!existing) {
+      if (live.text || live.thinking) scheduleRender(true);
+      return;
+    }
+    const kind = existing.dataset.liveKind || (live.text ? 'text' : 'thinking');
+    const target = document.getElementById('live-bubble-text');
+    if (!target) { scheduleRender(true); return; }
+    const transcript = document.getElementById('transcript');
+    const atBottom = transcript ? (transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 120) : true;
+    if (kind === 'text') {
+      const text = String(live.text || '');
+      target.innerHTML = mdToHtml(text) + '<span class="live-cursor"></span>';
+    } else {
+      target.textContent = String(live.thinking || '');
+    }
+    if (transcript && atBottom) transcript.scrollTop = transcript.scrollHeight;
+  }
+
+  function scheduleLiveDelta(sessionId) {
+    if (state.deltaTimer) return;
+    state.deltaTimer = setTimeout(() => {
+      state.deltaTimer = null;
+      updateLiveBubble(sessionId);
+    }, 50);
   }
 
   async function loadAll() {
     const [overview, sessionsRes] = await Promise.all([
       api('/api/v1/overview'),
-      api('/api/v1/sessions'),
+      api('/api/v1/sessions?limit=100'),
     ]);
-    state.version = overview.version || '0.4.0';
+    state.version = overview.version || '0.5.0';
     state.projects = overview.projects || [];
     state.agents = overview.agents || [];
     state.sessions = sessionsRes.items || [];
+    state.sessionsTotal = Number.isFinite(sessionsRes.total) ? sessionsRes.total : state.sessions.length;
+    state.recentSessions = overview.recentSessions || state.sessions.slice(0, 8);
+    state.sessionList = state.sessions.slice();
+    state.sessionListTotal = state.sessionsTotal;
+    state.sessionListNextCursor = sessionsRes.nextCursor || '';
+    state.sessionListHasMore = Boolean(sessionsRes.hasMore || sessionsRes.nextCursor);
     state.maxParallel = overview.maxParallel || 4;
     if (state.projectFilter !== 'all' && !state.projects.some(p => p.id === state.projectFilter)) state.projectFilter = 'all';
     state.authed = true;
     state.authError = '';
+  }
+
+  async function loadSessionList({ append = false } = {}) {
+    const reqId = ++state.sessionListReq;
+    const params = new URLSearchParams();
+    params.set('limit', '100');
+    if (state.sessionFilter !== 'all') params.set('status', state.sessionFilter);
+    if (state.projectFilter !== 'all') params.set('projectId', state.projectFilter);
+    if (state.sessionSearch) params.set('q', state.sessionSearch);
+    if (append && state.sessionListNextCursor) params.set('cursor', state.sessionListNextCursor);
+    const res = await api('/api/v1/sessions?' + params.toString());
+    if (reqId !== state.sessionListReq) return;
+    const incoming = res.items || [];
+    if (append && state.sessionList) {
+      const seen = new Set(state.sessionList.map(s => s.id));
+      state.sessionList = state.sessionList.concat(incoming.filter(s => !seen.has(s.id)));
+    } else {
+      state.sessionList = incoming;
+    }
+    state.sessionListTotal = Number.isFinite(res.total) ? res.total : state.sessionList.length;
+    state.sessionListNextCursor = res.nextCursor || '';
+    state.sessionListHasMore = Boolean(res.hasMore || res.nextCursor);
+    if (state.sessionFilter === 'all' && state.projectFilter === 'all' && !state.sessionSearch && !append) {
+      state.sessions = incoming.slice();
+      state.sessionsTotal = state.sessionListTotal;
+    }
+    scheduleRender();
   }
 
   async function loadSessionDetail(id, silent = false) {
@@ -1980,7 +2075,7 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
       scheduleRender();
     }
     try {
-      const session = await api('/api/v1/sessions/' + encodeURIComponent(id));
+      const session = await api('/api/v1/sessions/' + encodeURIComponent(id) + '?eventsLimit=200');
       if (state.activeSessionId !== id) return;
       state.activeSession = session;
       state.sessionLoading = false;
@@ -2064,11 +2159,41 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
     const idx = state.sessions.findIndex(s => s.id === session.id);
     if (idx >= 0) state.sessions[idx] = { ...state.sessions[idx], ...session };
     else state.sessions.unshift(session);
+    const listIdx = state.sessionList ? state.sessionList.findIndex(s => s.id === session.id) : -1;
+    if (listIdx >= 0) {
+      state.sessionList[listIdx] = { ...state.sessionList[listIdx], ...session };
+    } else if (state.sessionList && !state.sessionFilter?.match(/running|queued|idle|error/) && !state.sessionSearch) {
+      state.sessionList.unshift(session);
+    }
+    if (idx < 0) {
+      state.sessionsTotal = Math.max(state.sessionsTotal || 0, state.sessions.length);
+      if (state.sessionList && !state.sessionFilter?.match(/running|queued|idle|error/) && !state.sessionSearch) {
+        state.sessionListTotal = Math.max(state.sessionListTotal || 0, state.sessionList.length);
+      }
+    }
+    if (Array.isArray(state.recentSessions)) {
+      const ridx = state.recentSessions.findIndex(s => s.id === session.id);
+      if (ridx >= 0) state.recentSessions[ridx] = { ...state.recentSessions[ridx], ...session };
+      else state.recentSessions.unshift(session);
+      state.recentSessions = state.recentSessions.slice(0, 8);
+    }
   }
 
   function handleSSEMessage(msg) {
     if (!msg || !msg.type) return;
     const payload = msg.data;
+    if (msg.type === 'stream.overflow') {
+      if (state.resyncTimer) return;
+      state.resyncTimer = setTimeout(async () => {
+        state.resyncTimer = null;
+        try {
+          await loadAll();
+          if (state.route.name === 'session' && state.route.id) await loadSessionDetail(state.route.id, true);
+          scheduleRender();
+        } catch (_) {}
+      }, 300);
+      return;
+    }
     if (msg.type === 'project.updated') {
       upsertProject(payload);
       scheduleRender();
@@ -2138,6 +2263,10 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
         if (!state.activeSession.events.some(e => e.seq === event.seq)) {
           state.activeSession.events.push(event);
         }
+        if (event.seq && (!state.activeSession.newestEventSeq || event.seq > state.activeSession.newestEventSeq)) {
+          state.activeSession.newestEventSeq = event.seq;
+        }
+        state.activeSession.eventsTotal = Math.max(state.activeSession.eventsTotal || 0, event.seq || 0);
         const live = state.live[sessionId];
         if (live && event.type === 'assistant') {
           live.text = '';
@@ -2147,19 +2276,28 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
       }
       const summary = sessionById(sessionId);
       if (summary) summary.eventCount = (summary.eventCount || 0) + 1;
+      const listed = findInSessionList(sessionId);
+      if (listed) listed.eventCount = (listed.eventCount || 0) + 1;
       return;
     }
     if (msg.type === 'session.delta') {
       const { sessionId, kind, text } = payload || {};
       if (!sessionId || state.activeSessionId !== sessionId) return;
       if (!state.live[sessionId]) state.live[sessionId] = { text: '', thinking: '' };
-      if (kind === 'thinking') state.live[sessionId].thinking += text || '';
-      else state.live[sessionId].text += text || '';
-      scheduleRender(true);
+      const chunk = String(text || '');
+      const maxLive = 200000;
+      if (kind === 'thinking') {
+        state.live[sessionId].thinking = (state.live[sessionId].thinking + chunk).slice(-maxLive);
+      } else {
+        state.live[sessionId].text = (state.live[sessionId].text + chunk).slice(-maxLive);
+      }
+      scheduleLiveDelta(sessionId);
       return;
     }
     if (msg.type === 'session.deleted') {
       state.sessions = state.sessions.filter(s => s.id !== payload.sessionId);
+      if (state.sessionList) state.sessionList = state.sessionList.filter(s => s.id !== payload.sessionId);
+      state.sessionListTotal = Math.max(0, (state.sessionListTotal || 1) - 1);
       if (state.activeSessionId === payload.sessionId) {
         state.activeSessionId = null;
         state.activeSession = null;
@@ -2641,13 +2779,46 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
         return;
       case 'filter-sessions':
         state.sessionFilter = el.dataset.filter || 'all';
+        state.sessionListNextCursor = '';
+        loadSessionList().catch(err => { if (err.status === 401) handleAuthLost(); else toast(err.message, 'error'); });
         scheduleRender();
         return;
       case 'filter-project':
         state.projectFilter = el.dataset.filter || 'all';
         state.sessionFilter = 'all';
+        state.sessionListNextCursor = '';
+        loadSessionList().catch(err => { if (err.status === 401) handleAuthLost(); else toast(err.message, 'error'); });
         scheduleRender();
         return;
+      case 'load-more-sessions':
+        if (state.busy.has('sessions:load-more') || !state.sessionListHasMore) return;
+        withBusy('sessions:load-more', async () => {
+          await loadSessionList({ append: true });
+        }).catch(err => toast(err.message, 'error'));
+        return;
+      case 'load-older-events': {
+        const session = state.activeSession;
+        if (!session || state.busy.has('events:' + session.id)) return;
+        const oldest = session.oldestEventSeq || Math.min(...(session.events || []).map(e => e.seq || 0).filter(Boolean));
+        if (!oldest) return;
+        withBusy('events:' + session.id, async () => {
+          const transcript = document.getElementById('transcript');
+          const fromBottom = transcript ? transcript.scrollHeight - transcript.scrollTop : 0;
+          const res = await api(`/api/v1/sessions/${encodeURIComponent(session.id)}/events?beforeSeq=${oldest}&limit=200`);
+          const existing = session.events || [];
+          const seen = new Set(existing.map(e => `${e.seq}:${e.timestamp}:${e.type}`));
+          const older = (res.items || []).filter(e => !seen.has(`${e.seq}:${e.timestamp}:${e.type}`));
+          session.events = older.concat(existing);
+          session.oldestEventSeq = res.oldestSeq || (older[0]?.seq) || oldest;
+          session.newestEventSeq = res.newestSeq || session.newestEventSeq;
+          session.eventsTotal = res.total || session.eventsTotal;
+          session.hasMoreEvents = Boolean(res.hasMore);
+          state.transcriptAnchor = { fromBottom };
+          state.transcriptScrolledUp = true;
+          state.stickBottom = false;
+        }).catch(err => toast(err.message, 'error'));
+        return;
+      }
       case 'open-session':
         navigate('/sessions/' + encodeURIComponent(el.dataset.id));
         return;
@@ -2704,6 +2875,8 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
         withBusy('session:' + id, async () => {
           await api('/api/v1/sessions/' + encodeURIComponent(id), { method: 'DELETE' });
           state.sessions = state.sessions.filter(s => s.id !== id);
+          if (state.sessionList) state.sessionList = state.sessionList.filter(s => s.id !== id);
+          state.sessionListTotal = Math.max(0, (state.sessionListTotal || 1) - 1);
           if (state.activeSessionId === id) {
             state.activeSessionId = null;
             state.activeSession = null;

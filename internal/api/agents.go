@@ -301,6 +301,10 @@ func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
+	if !s.acquireSandboxOp(r) {
+		return
+	}
+	defer s.releaseSandboxOp()
 	id := r.PathValue("id")
 	if _, ok := s.store.GetAgent(id); !ok {
 		writeError(w, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
@@ -330,6 +334,10 @@ func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleStartAgent(w http.ResponseWriter, r *http.Request) {
+	if !s.acquireSandboxOp(r) {
+		return
+	}
+	defer s.releaseSandboxOp()
 	id := r.PathValue("id")
 	ctx, cancel := context.WithTimeout(r.Context(), 200*time.Second)
 	defer cancel()
@@ -346,6 +354,10 @@ func (s *Server) handleStartAgent(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleStopAgent(w http.ResponseWriter, r *http.Request) {
+	if !s.acquireSandboxOp(r) {
+		return
+	}
+	defer s.releaseSandboxOp()
 	id := r.PathValue("id")
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()

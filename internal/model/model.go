@@ -470,6 +470,24 @@ func (s Session) Summary() SessionSummary {
 	}
 }
 
+// CloneMeta copies session metadata and messages without copying the event
+// transcript. Use Clone when the full transcript is required.
+func (s Session) CloneMeta() Session {
+	s.LastActiveAt = copyTimePtr(s.LastActiveAt)
+	messages := make([]SessionMessage, len(s.Messages))
+	for i := range s.Messages {
+		msg := s.Messages[i]
+		msg.StartedAt = copyTimePtr(msg.StartedAt)
+		msg.FinishedAt = copyTimePtr(msg.FinishedAt)
+		msg.ExitCode = copyIntPtr(msg.ExitCode)
+		msg.Attachments = CopyAttachments(msg.Attachments)
+		messages[i] = msg
+	}
+	s.Messages = messages
+	s.Events = nil
+	return s
+}
+
 func (s Session) Clone() Session {
 	s.LastActiveAt = copyTimePtr(s.LastActiveAt)
 	messages := make([]SessionMessage, len(s.Messages))

@@ -368,7 +368,7 @@ async function mockApp(page, options = {}) {
 
     if (method === 'GET' && url.pathname === '/api/v1/overview') {
       return json(route, 200, {
-        version: '0.4.0',
+        version: '0.5.0',
         stats: statsFor(state.agents, state.sessions, state.projects),
         projects: state.projects,
         agents: state.agents.map(agentView),
@@ -434,11 +434,24 @@ async function mockApp(page, options = {}) {
       const projectId = url.searchParams.get('projectId');
       const agentId = url.searchParams.get('agentId');
       const status = url.searchParams.get('status');
+      const q = String(url.searchParams.get('q') || '').trim().toLowerCase();
+      const sort = url.searchParams.get('sort') || '';
       const projectAgentIds = new Set(state.agents.filter(a => !projectId || a.projectId === projectId).map(a => a.id));
-      const items = state.sessions
+      let items = state.sessions
         .filter(s => (!projectId || projectAgentIds.has(s.agentId)) && (!agentId || s.agentId === agentId) && (!status || s.status === status))
+        .filter(s => !q || [s.title, s.id, s.agentName, s.lastError].some(v => String(v || '').toLowerCase().includes(q)))
         .map(sessionSummary);
-      return json(route, 200, { items });
+      if (sort === 'created_asc') items.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+      else if (sort === 'created_desc') items.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      else if (sort === 'tokens_desc') items.sort((a, b) => (b.usage?.totalTokens || 0) - (a.usage?.totalTokens || 0));
+      else items.sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
+      const total = items.length;
+      const limit = Math.max(1, Math.min(500, Number(url.searchParams.get('limit') || 100)));
+      const offset = Math.max(0, Number(url.searchParams.get('cursor') || 0));
+      const end = Math.min(total, offset + limit);
+      const page = items.slice(offset, end);
+      const nextCursor = end < total ? String(end) : '';
+      return json(route, 200, { items: page, total, limit, nextCursor, hasMore: Boolean(nextCursor) });
     }
     if (method === 'POST' && url.pathname === '/api/v1/sessions') {
       if (!body || !String(body.agentId || '').trim()) return error(route, 400, 'VALIDATION_ERROR', 'agentId is required');
@@ -491,7 +504,26 @@ async function mockApp(page, options = {}) {
       const id = decodeURIComponent(sessionMatch[1]);
       const session = findSession(id);
       if (!session) return error(route, 404, 'SESSION_NOT_FOUND', 'Session not found');
-      if (method === 'GET') return json(route, 200, session);
+      if (method === 'GET') {
+        const events = session.events || [];
+        const limit = Math.max(1, Math.min(500, Number(url.searchParams.get('eventsLimit') || 200)));
+        const before = Number(url.searchParams.get('beforeSeq') || 0);
+        let end = events.length;
+        if (before > 0) {
+          const idx = events.findIndex(e => (e.seq || 0) >= before);
+          end = idx >= 0 ? idx : events.length;
+        }
+        const start = Math.max(0, end - limit);
+        const windowed = events.slice(start, end);
+        return json(route, 200, {
+          ...session,
+          events: windowed,
+          eventsTotal: events.length,
+          hasMoreEvents: start > 0,
+          oldestEventSeq: windowed[0]?.seq,
+          newestEventSeq: windowed[windowed.length - 1]?.seq,
+        });
+      }
       if (method === 'PATCH') {
         if (body && body.title !== undefined) session.title = String(body.title).trim();
         session.updatedAt = iso();
@@ -578,7 +610,36 @@ async function mockApp(page, options = {}) {
     if (method === 'GET' && eventsMatch) {
       const session = findSession(decodeURIComponent(eventsMatch[1]));
       if (!session) return error(route, 404, 'SESSION_NOT_FOUND', 'Session not found');
-      return json(route, 200, { items: session.events || [] });
+      const all = session.events || [];
+      const limit = Math.max(1, Math.min(500, Number(url.searchParams.get('limit') || 200)));
+      const before = Number(url.searchParams.get('beforeSeq') || 0);
+      const after = Number(url.searchParams.get('afterSeq') || 0);
+      let items;
+      let hasMore = false;
+      if (after > 0) {
+        const start = all.findIndex(e => (e.seq || 0) > after);
+        const s = start >= 0 ? start : all.length;
+        items = all.slice(s, s + limit);
+        hasMore = s + limit < all.length;
+      } else if (before > 0) {
+        const idx = all.findIndex(e => (e.seq || 0) >= before);
+        const end = idx >= 0 ? idx : all.length;
+        const start = Math.max(0, end - limit);
+        items = all.slice(start, end);
+        hasMore = start > 0;
+      } else {
+        const start = Math.max(0, all.length - limit);
+        items = all.slice(start);
+        hasMore = start > 0;
+      }
+      return json(route, 200, {
+        items,
+        total: all.length,
+        limit,
+        hasMore,
+        oldestSeq: items[0]?.seq,
+        newestSeq: items[items.length - 1]?.seq,
+      });
     }
     if (method === 'POST' && url.pathname === '/api/v1/agents') {
       const data = body || {};

@@ -16,15 +16,41 @@ import (
 	"a3s/orchestrator/internal/store"
 )
 
+const Version = "0.5.0"
+
 type Server struct {
-	cfg   config.Config
-	store *store.Store
-	orch  *backend.Orchestrator
-	hub   *hub.Hub
+	cfg        config.Config
+	store      *store.Store
+	orch       *backend.Orchestrator
+	hub        *hub.Hub
+	sandboxOps chan struct{}
 }
 
 func NewServer(cfg config.Config, store *store.Store, orch *backend.Orchestrator, hub *hub.Hub) *Server {
-	return &Server{cfg: cfg, store: store, orch: orch, hub: hub}
+	limit := cfg.MaxSandboxOps
+	if limit <= 0 {
+		limit = 8
+	}
+	return &Server{cfg: cfg, store: store, orch: orch, hub: hub, sandboxOps: make(chan struct{}, limit)}
+}
+
+// acquireSandboxOp bounds concurrent sandbox-heavy HTTP operations (start,
+// stop, exec, terminal, delete) so bursts queue instead of exhausting the
+// sandbox server. The request context cancels waiting.
+func (s *Server) acquireSandboxOp(r *http.Request) bool {
+	select {
+	case s.sandboxOps <- struct{}{}:
+		return true
+	case <-r.Context().Done():
+		return false
+	}
+}
+
+func (s *Server) releaseSandboxOp() {
+	select {
+	case <-s.sandboxOps:
+	default:
+	}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -63,7 +89,19 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/sessions/{id}/attachments/{messageId}/{name}", s.auth(s.handleSessionAttachment))
 
 	mux.HandleFunc("/", s.handleWeb)
-	return loggingMiddleware(mux)
+	return loggingMiddleware(recoverMiddleware(mux))
+}
+
+func recoverMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.Printf("panic handling %s %s: %v", r.Method, r.URL.Path, rec)
+				writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Internal server error")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
 }
 
 func loggingMiddleware(next http.Handler) http.Handler {
@@ -145,7 +183,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":  "ok",
 		"service": "a3s-orchestrator",
-		"version": "0.4.0",
+		"version": Version,
 		"time":    time.Now().UTC(),
 	})
 }
@@ -177,43 +215,40 @@ type Overview struct {
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	projects := s.store.ListProjects()
 	agents := s.store.ListAgents()
-	sessions := s.store.ListSessions("", "")
-	stats := OverviewStats{ProjectsTotal: len(projects), AgentsTotal: len(agents), SessionsTotal: len(sessions)}
-	for _, a := range agents {
-		switch a.Status {
-		case model.AgentStatusRunning:
-			stats.AgentsRunning++
-		case model.AgentStatusError:
-			stats.AgentsError++
-		}
+	storeStats := s.store.Stats()
+	stats := OverviewStats{
+		ProjectsTotal:   storeStats.ProjectsTotal,
+		AgentsTotal:     storeStats.AgentsTotal,
+		AgentsRunning:   storeStats.AgentsRunning,
+		AgentsError:     storeStats.AgentsError,
+		SessionsTotal:   storeStats.SessionsTotal,
+		SessionsActive:  storeStats.SessionsActive,
+		SessionsQueued:  storeStats.SessionsQueued,
+		SessionsRunning: storeStats.SessionsRunning,
+		SessionsIdle:    storeStats.SessionsIdle,
+		SessionsError:   storeStats.SessionsError,
+		TotalTokens:     storeStats.TotalTokens,
+		TotalCost:       storeStats.TotalCost,
 	}
-	for _, session := range sessions {
-		switch session.Status {
-		case model.SessionStatusQueued:
-			stats.SessionsQueued++
-		case model.SessionStatusRunning:
-			stats.SessionsRunning++
-		case model.SessionStatusIdle:
-			stats.SessionsIdle++
-		case model.SessionStatusError:
-			stats.SessionsError++
-		}
-		stats.TotalTokens += session.Usage.TotalTokens
-		stats.TotalCost += session.Usage.Cost
-	}
-	stats.SessionsActive = stats.SessionsQueued + stats.SessionsRunning
-	recent := sessions
-	if len(recent) > 8 {
-		recent = recent[:8]
-	}
-	writeJSON(w, http.StatusOK, Overview{
-		Version:        "0.4.0",
+	response := Overview{
+		Version:        Version,
 		Stats:          stats,
 		Projects:       projects,
 		Agents:         agents,
-		RecentSessions: recent,
+		RecentSessions: s.store.RecentSessions(8),
 		MaxParallel:    s.cfg.MaxParallel,
-	})
+	}
+	if raw := r.URL.Query().Get("projectsLimit"); raw != "" {
+		if limit, ok := parseListLimit(raw); ok && limit < len(response.Projects) {
+			response.Projects = response.Projects[:limit]
+		}
+	}
+	if raw := r.URL.Query().Get("agentsLimit"); raw != "" {
+		if limit, ok := parseListLimit(raw); ok && limit < len(response.Agents) {
+			response.Agents = response.Agents[:limit]
+		}
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
@@ -251,18 +286,23 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) {
-	projectID := strings.TrimSpace(r.URL.Query().Get("projectId"))
-	agents := s.store.ListAgents()
-	if projectID != "" {
-		filtered := agents[:0]
-		for _, a := range agents {
-			if a.ProjectID == projectID {
-				filtered = append(filtered, a)
-			}
-		}
-		agents = filtered
+	q := r.URL.Query()
+	limit, ok := parseListLimit(q.Get("limit"))
+	if !ok {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "limit must be between 1 and 500")
+		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": agents})
+	items, total, next, err := s.store.ListAgentsPage(store.AgentFilter{
+		ProjectID: strings.TrimSpace(q.Get("projectId")),
+		Status:    strings.TrimSpace(q.Get("status")),
+		Query:     q.Get("q"),
+		Cursor:    q.Get("cursor"),
+		Limit:     limit,
+	})
+	if writePageError(w, err) {
+		return
+	}
+	writeJSON(w, http.StatusOK, newListPage(items, total, limit, next))
 }
 
 func (s *Server) handleGetAgent(w http.ResponseWriter, r *http.Request) {

@@ -602,3 +602,26 @@ html.light .terminal-screen { background: #141416; color: #f4f4f5; }
   .page-toolbar { flex-wrap: wrap; align-items: flex-start; }
   .page-toolbar .spacer { display: none; }
 }
+
+.load-more-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 14px;
+  border-top: 1px solid var(--border);
+}
+.transcript-more {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 4px;
+}
+.live-bubble .live-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  background: var(--primary);
+  animation: pulse 1s ease-in-out infinite;
+}

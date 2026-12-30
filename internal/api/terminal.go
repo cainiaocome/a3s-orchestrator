@@ -21,6 +21,10 @@ type terminalExecInput struct {
 }
 
 func (s *Server) handleAgentTerminalExec(w http.ResponseWriter, r *http.Request) {
+	if !s.acquireSandboxOp(r) {
+		return
+	}
+	defer s.releaseSandboxOp()
 	id := r.PathValue("id")
 	agent, ok := s.store.GetAgent(id)
 	if !ok {

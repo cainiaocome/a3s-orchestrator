@@ -63,6 +63,10 @@ func exitCodeFromExecution(exec *opensandbox.Execution, runErr error) (int, stri
 }
 
 func (s *Server) handleAgentExec(w http.ResponseWriter, r *http.Request) {
+	if !s.acquireSandboxOp(r) {
+		return
+	}
+	defer s.releaseSandboxOp()
 	id := r.PathValue("id")
 	agent, ok := s.store.GetAgent(id)
 	if !ok {

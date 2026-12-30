@@ -13,29 +13,96 @@ import (
 )
 
 func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
-	projectID := strings.TrimSpace(r.URL.Query().Get("projectId"))
-	agentID := strings.TrimSpace(r.URL.Query().Get("agentId"))
-	status := strings.TrimSpace(r.URL.Query().Get("status"))
-	sessions := s.store.ListSessionsFiltered(projectID, agentID, status)
-	writeJSON(w, http.StatusOK, map[string]any{"items": sessions})
+	q := r.URL.Query()
+	limit, ok := parseListLimit(q.Get("limit"))
+	if !ok {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "limit must be between 1 and 500")
+		return
+	}
+	items, total, next, err := s.store.ListSessionsPage(store.SessionFilter{
+		ProjectID: strings.TrimSpace(q.Get("projectId")),
+		AgentID:   strings.TrimSpace(q.Get("agentId")),
+		Status:    strings.TrimSpace(q.Get("status")),
+		Query:     q.Get("q"),
+		Sort:      q.Get("sort"),
+		Cursor:    q.Get("cursor"),
+		Limit:     limit,
+	})
+	if writePageError(w, err) {
+		return
+	}
+	writeJSON(w, http.StatusOK, newListPage(items, total, limit, next))
+}
+
+type sessionDetailResponse struct {
+	model.Session
+	EventsTotal    int  `json:"eventsTotal"`
+	HasMoreEvents  bool `json:"hasMoreEvents"`
+	OldestEventSeq int  `json:"oldestEventSeq,omitempty"`
+	NewestEventSeq int  `json:"newestEventSeq,omitempty"`
+}
+
+func (s *Server) writeSessionDetail(w http.ResponseWriter, status int, id string, limit, beforeSeq int) bool {
+	session, total, hasMore, oldest, newest, ok := s.store.GetSessionWindow(id, limit, beforeSeq)
+	if !ok {
+		writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "Session not found")
+		return false
+	}
+	writeJSON(w, status, sessionDetailResponse{
+		Session:        session,
+		EventsTotal:    total,
+		HasMoreEvents:  hasMore,
+		OldestEventSeq: oldest,
+		NewestEventSeq: newest,
+	})
+	return true
 }
 
 func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
-	session, ok := s.store.GetSession(r.PathValue("id"))
+	q := r.URL.Query()
+	limit, ok := parseEventLimit(q.Get("eventsLimit"))
 	if !ok {
-		writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "Session not found")
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "eventsLimit must be between 1 and 500")
 		return
 	}
-	writeJSON(w, http.StatusOK, session)
+	before, ok := parseOptionalSeq(q.Get("beforeSeq"))
+	if !ok {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "beforeSeq must be a non-negative integer")
+		return
+	}
+	s.writeSessionDetail(w, http.StatusOK, r.PathValue("id"), limit, before)
 }
 
 func (s *Server) handleSessionEvents(w http.ResponseWriter, r *http.Request) {
-	session, ok := s.store.GetSession(r.PathValue("id"))
+	q := r.URL.Query()
+	limit, ok := parseEventLimit(q.Get("limit"))
 	if !ok {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "limit must be between 1 and 500")
+		return
+	}
+	after, ok := parseOptionalSeq(q.Get("afterSeq"))
+	if !ok {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "afterSeq must be a non-negative integer")
+		return
+	}
+	before, ok := parseOptionalSeq(q.Get("beforeSeq"))
+	if !ok {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "beforeSeq must be a non-negative integer")
+		return
+	}
+	items, total, hasMore, oldest, newest, found := s.store.ListSessionEvents(r.PathValue("id"), after, before, limit)
+	if !found {
 		writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "Session not found")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": session.Events})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items":     items,
+		"total":     total,
+		"limit":     limit,
+		"hasMore":   hasMore,
+		"oldestSeq": oldest,
+		"newestSeq": newest,
+	})
 }
 
 type sessionInput struct {
@@ -130,7 +197,7 @@ func (s *Server) handleUpdateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.orch.BroadcastSession(updated)
-	writeJSON(w, http.StatusOK, updated)
+	s.writeSessionDetail(w, http.StatusOK, updated.ID, defaultEventLimit, 0)
 }
 
 type messageInput struct {
@@ -206,7 +273,7 @@ func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	s.orch.BroadcastSession(updated)
 	s.orch.Wake()
-	writeJSON(w, http.StatusCreated, updated)
+	s.writeSessionDetail(w, http.StatusCreated, updated.ID, defaultEventLimit, 0)
 }
 
 func (s *Server) handleCancelSession(w http.ResponseWriter, r *http.Request) {
@@ -224,7 +291,9 @@ func (s *Server) handleCancelSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "CANCEL_FAILED", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, session)
+	if !s.writeSessionDetail(w, http.StatusOK, session.ID, defaultEventLimit, 0) {
+		return
+	}
 }
 
 func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {

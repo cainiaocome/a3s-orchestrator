@@ -43,8 +43,10 @@ type Orchestrator struct {
 	rootCancel context.CancelFunc
 
 	mu              sync.Mutex
-	lifecycleMu     sync.Mutex
+	lifecycleLockMu sync.Mutex
+	lifecycleLocks  map[string]*sync.Mutex          // agentID -> per-agent sandbox lifecycle lock
 	sandboxes       map[string]*opensandbox.Sandbox // agentID -> connected sandbox
+	sandboxChecked  map[string]time.Time            // agentID -> last successful ping/connect
 	running         map[string]*activeRun           // runKey -> active message run
 	activeBySession map[string]*activeRun           // sessionID -> active run
 	busyAgents      map[string]*activeRun           // agentID -> active run
@@ -65,7 +67,9 @@ func NewOrchestrator(cfg config.Config, store *store.Store, hub *hub.Hub) *Orche
 		hub:              hub,
 		rootCtx:          ctx,
 		rootCancel:       cancel,
+		lifecycleLocks:   make(map[string]*sync.Mutex),
 		sandboxes:        make(map[string]*opensandbox.Sandbox),
+		sandboxChecked:   make(map[string]time.Time),
 		running:          make(map[string]*activeRun),
 		activeBySession:  make(map[string]*activeRun),
 		busyAgents:       make(map[string]*activeRun),
@@ -89,6 +93,22 @@ func (o *Orchestrator) connectionConfig() opensandbox.ConnectionConfig {
 		RequestTimeout:      30 * time.Second,
 	}
 }
+
+// agentLifecycleLock returns a per-agent mutex so sandbox lifecycle work for
+// different agents can proceed concurrently while operations on the same agent
+// remain serialized.
+func (o *Orchestrator) agentLifecycleLock(agentID string) *sync.Mutex {
+	o.lifecycleLockMu.Lock()
+	defer o.lifecycleLockMu.Unlock()
+	lock := o.lifecycleLocks[agentID]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		o.lifecycleLocks[agentID] = lock
+	}
+	return lock
+}
+
+const sandboxPingTTL = 20 * time.Second
 
 func (o *Orchestrator) Start() {
 	o.store.MarkInterruptedSessions()
@@ -161,21 +181,28 @@ func (o *Orchestrator) broadcastSessionEvent(sessionID string, ev model.Event) {
 }
 
 func (o *Orchestrator) appendSessionEvent(sessionID string, ev model.Event) {
-	saved, session, err := o.store.AppendSessionEvent(sessionID, ev)
+	saved, summary, err := o.store.AppendSessionEventSummary(sessionID, ev)
 	if err != nil {
 		return
 	}
 	o.broadcastSessionEvent(sessionID, saved)
-	o.BroadcastSession(session)
+	o.hub.Broadcast("session.updated", summary)
 }
 
 func (o *Orchestrator) reconcileSandboxes() {
 	agents := o.store.ListAgents()
+	const reconcileConcurrency = 8
+	sem := make(chan struct{}, reconcileConcurrency)
 	for _, view := range agents {
 		if view.SandboxID == "" || view.Status != model.AgentStatusRunning {
 			continue
 		}
+		sem <- struct{}{}
 		go func(id, sandboxID string) {
+			defer func() { <-sem }()
+			lock := o.agentLifecycleLock(id)
+			lock.Lock()
+			defer lock.Unlock()
 			ctx, cancel := context.WithTimeout(o.rootCtx, 8*time.Second)
 			defer cancel()
 			sb, err := opensandbox.ConnectSandbox(ctx, o.connectionConfig(), sandboxID, opensandbox.ReadyOptions{Timeout: 8 * time.Second})
@@ -194,6 +221,7 @@ func (o *Orchestrator) reconcileSandboxes() {
 			}
 			o.mu.Lock()
 			o.sandboxes[id] = sb
+			o.sandboxChecked[id] = time.Now()
 			o.mu.Unlock()
 		}(view.ID, view.SandboxID)
 	}
@@ -215,7 +243,14 @@ func (o *Orchestrator) schedulerLoop() {
 }
 
 func (o *Orchestrator) dispatch() {
-	for {
+	if o.rootCtx.Err() != nil {
+		return
+	}
+	queued := o.store.ListQueuedMessages()
+	if len(queued) == 0 {
+		return
+	}
+	for _, pending := range queued {
 		if o.rootCtx.Err() != nil {
 			return
 		}
@@ -226,77 +261,68 @@ func (o *Orchestrator) dispatch() {
 		}
 		o.mu.Unlock()
 
-		queued := o.store.ListQueuedMessages()
-		startedOne := false
-		for _, pending := range queued {
-			agent, ok := o.store.GetAgent(pending.AgentID)
-			if !ok {
-				o.failQueuedMessage(pending.SessionID, pending.MessageID, "assigned agent no longer exists")
-				continue
-			}
-			key := makeRunKey(pending.SessionID, pending.MessageID)
-			o.mu.Lock()
-			if _, busy := o.busyAgents[agent.ID]; busy {
-				o.mu.Unlock()
-				continue
-			}
-			if _, active := o.activeBySession[pending.SessionID]; active {
-				o.mu.Unlock()
-				continue
-			}
-			if _, exists := o.running[key]; exists {
-				o.mu.Unlock()
-				continue
-			}
-			if len(o.running) >= o.cfg.MaxParallel {
-				o.mu.Unlock()
-				return
-			}
-			ctx, cancel := context.WithCancel(o.rootCtx)
-			run := &activeRun{
-				key:       key,
-				sessionID: pending.SessionID,
-				messageID: pending.MessageID,
-				agentID:   agent.ID,
-				cancel:    cancel,
-			}
-			o.running[key] = run
-			o.activeBySession[pending.SessionID] = run
-			o.busyAgents[agent.ID] = run
-			o.mu.Unlock()
-
-			now := time.Now().UTC()
-			updated, err := o.store.UpdateSession(pending.SessionID, func(s *model.Session) error {
-				idx := s.FindMessage(pending.MessageID)
-				if idx < 0 {
-					return store.ErrNotFound
-				}
-				m := &s.Messages[idx]
-				if m.Status != model.MessageStatusQueued {
-					return errMessageNotQueued
-				}
-				m.Status = model.MessageStatusRunning
-				m.StartedAt = &now
-				m.Error = ""
-				s.AgentName = agent.Name
-				return nil
-			})
-			if err != nil {
-				o.releaseRun(key)
-				if errors.Is(err, errMessageNotQueued) || errors.Is(err, store.ErrNotFound) {
-					continue
-				}
-				log.Printf("dispatch %s/%s: %v", pending.SessionID, pending.MessageID, err)
-				continue
-			}
-			o.BroadcastSession(updated)
-			go o.runMessage(ctx, pending.SessionID, pending.MessageID, agent)
-			startedOne = true
-			break
+		agent, ok := o.store.GetAgent(pending.AgentID)
+		if !ok {
+			o.failQueuedMessage(pending.SessionID, pending.MessageID, "assigned agent no longer exists")
+			continue
 		}
-		if !startedOne {
+		key := makeRunKey(pending.SessionID, pending.MessageID)
+		o.mu.Lock()
+		if _, busy := o.busyAgents[agent.ID]; busy {
+			o.mu.Unlock()
+			continue
+		}
+		if _, active := o.activeBySession[pending.SessionID]; active {
+			o.mu.Unlock()
+			continue
+		}
+		if _, exists := o.running[key]; exists {
+			o.mu.Unlock()
+			continue
+		}
+		if len(o.running) >= o.cfg.MaxParallel {
+			o.mu.Unlock()
 			return
 		}
+		ctx, cancel := context.WithCancel(o.rootCtx)
+		run := &activeRun{
+			key:       key,
+			sessionID: pending.SessionID,
+			messageID: pending.MessageID,
+			agentID:   agent.ID,
+			cancel:    cancel,
+		}
+		o.running[key] = run
+		o.activeBySession[pending.SessionID] = run
+		o.busyAgents[agent.ID] = run
+		o.mu.Unlock()
+
+		now := time.Now().UTC()
+		updated, err := o.store.UpdateSession(pending.SessionID, func(s *model.Session) error {
+			idx := s.FindMessage(pending.MessageID)
+			if idx < 0 {
+				return store.ErrNotFound
+			}
+			m := &s.Messages[idx]
+			if m.Status != model.MessageStatusQueued {
+				return errMessageNotQueued
+			}
+			m.Status = model.MessageStatusRunning
+			m.StartedAt = &now
+			m.Error = ""
+			s.AgentName = agent.Name
+			return nil
+		})
+		if err != nil {
+			o.releaseRun(key)
+			if errors.Is(err, errMessageNotQueued) || errors.Is(err, store.ErrNotFound) {
+				continue
+			}
+			log.Printf("dispatch %s/%s: %v", pending.SessionID, pending.MessageID, err)
+			continue
+		}
+		o.BroadcastSession(updated)
+		go o.runMessage(ctx, pending.SessionID, pending.MessageID, agent)
 	}
 }
 
@@ -350,21 +376,30 @@ func (o *Orchestrator) releaseRun(key string) {
 
 // EnsureSandbox returns a connected sandbox for the agent, creating it when needed.
 func (o *Orchestrator) EnsureSandbox(ctx context.Context, agent model.Agent) (*opensandbox.Sandbox, error) {
-	o.lifecycleMu.Lock()
-	defer o.lifecycleMu.Unlock()
+	lock := o.agentLifecycleLock(agent.ID)
+	lock.Lock()
+	defer lock.Unlock()
 
 	o.mu.Lock()
 	cached := o.sandboxes[agent.ID]
+	checkedAt := o.sandboxChecked[agent.ID]
 	o.mu.Unlock()
 	if cached != nil && agent.SandboxID != "" {
+		if time.Since(checkedAt) < sandboxPingTTL {
+			return cached, nil
+		}
 		pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		err := cached.Ping(pingCtx)
 		cancel()
 		if err == nil {
+			o.mu.Lock()
+			o.sandboxChecked[agent.ID] = time.Now()
+			o.mu.Unlock()
 			return cached, nil
 		}
 		o.mu.Lock()
 		delete(o.sandboxes, agent.ID)
+		delete(o.sandboxChecked, agent.ID)
 		o.mu.Unlock()
 		agent.SandboxID = ""
 	}
@@ -376,6 +411,7 @@ func (o *Orchestrator) EnsureSandbox(ctx context.Context, agent model.Agent) (*o
 		if err == nil {
 			o.mu.Lock()
 			o.sandboxes[agent.ID] = sb
+			o.sandboxChecked[agent.ID] = time.Now()
 			o.mu.Unlock()
 			return sb, nil
 		}
@@ -461,6 +497,7 @@ func (o *Orchestrator) EnsureSandbox(ctx context.Context, agent model.Agent) (*o
 
 	o.mu.Lock()
 	o.sandboxes[agent.ID] = sb
+	o.sandboxChecked[agent.ID] = time.Now()
 	o.mu.Unlock()
 	updated, err := o.store.UpdateAgent(agent.ID, func(a *model.Agent) error {
 		a.Status = model.AgentStatusRunning
@@ -494,12 +531,14 @@ func (o *Orchestrator) StopAgent(ctx context.Context, agentID string) (model.Age
 	o.clearTerminalState(agentID)
 	o.cancelAgentRun(agentID)
 
-	o.lifecycleMu.Lock()
+	lock := o.agentLifecycleLock(agentID)
+	lock.Lock()
 	o.mu.Lock()
 	sb := o.sandboxes[agentID]
 	delete(o.sandboxes, agentID)
+	delete(o.sandboxChecked, agentID)
 	o.mu.Unlock()
-	o.lifecycleMu.Unlock()
+	lock.Unlock()
 
 	sandboxID := agent.SandboxID
 	if sb == nil && sandboxID != "" {
@@ -847,7 +886,7 @@ func (o *Orchestrator) runMessage(ctx context.Context, sessionID, messageID stri
 		o.Wake()
 	}()
 
-	session, ok := o.store.GetSession(sessionID)
+	session, ok := o.store.GetSessionMeta(sessionID)
 	if !ok {
 		return
 	}

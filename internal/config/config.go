@@ -15,6 +15,7 @@ type Config struct {
 	SandboxAPIKey       string
 	SandboxEndpointHost string
 	MaxParallel         int
+	MaxSandboxOps       int
 }
 
 func envOr(key, fallback string) string {
@@ -31,6 +32,12 @@ func LoadConfig() Config {
 			maxParallel = n
 		}
 	}
+	maxSandboxOps := 8
+	if raw := strings.TrimSpace(os.Getenv("ORCHESTRATOR_MAX_SANDBOX_OPS")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			maxSandboxOps = n
+		}
+	}
 	return Config{
 		Addr:                envOr("ORCHESTRATOR_ADDR", "0.0.0.0:4321"),
 		StatePath:           envOr("ORCHESTRATOR_STATE_PATH", "/data/state.json"),
@@ -40,5 +47,6 @@ func LoadConfig() Config {
 		SandboxAPIKey:       strings.TrimSpace(os.Getenv("OPEN_SANDBOX_API_KEY")),
 		SandboxEndpointHost: envOr("ORCHESTRATOR_SANDBOX_ENDPOINT_HOST", "host.docker.internal"),
 		MaxParallel:         maxParallel,
+		MaxSandboxOps:       maxSandboxOps,
 	}
 }

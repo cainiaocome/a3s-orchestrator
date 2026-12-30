@@ -30,7 +30,21 @@ func (s *Server) projectNameTaken(name, excludeID string) bool {
 }
 
 func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"items": s.store.ListProjects()})
+	q := r.URL.Query()
+	limit, ok := parseListLimit(q.Get("limit"))
+	if !ok {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "limit must be between 1 and 500")
+		return
+	}
+	items, total, next, err := s.store.ListProjectsPage(store.ProjectFilter{
+		Query:  q.Get("q"),
+		Cursor: q.Get("cursor"),
+		Limit:  limit,
+	})
+	if writePageError(w, err) {
+		return
+	}
+	writeJSON(w, http.StatusOK, newListPage(items, total, limit, next))
 }
 
 func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {

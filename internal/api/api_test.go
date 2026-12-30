@@ -195,7 +195,7 @@ func TestHealthEndpoint(t *testing.T) {
 	if err := json.Unmarshal(raw, &health); err != nil {
 		t.Fatalf("decode health: %v", err)
 	}
-	if health["status"] != "ok" || health["service"] != "a3s-orchestrator" || health["version"] != "0.4.0" {
+	if health["status"] != "ok" || health["service"] != "a3s-orchestrator" || health["version"] != "0.5.0" {
 		t.Fatalf("unexpected health payload: %#v", health)
 	}
 	if _, ok := health["time"].(string); !ok {
@@ -287,7 +287,7 @@ func TestAuthenticationDisabled(t *testing.T) {
 	api := newTestAPI(t, func(cfg *config.Config) { cfg.APIKey = "" })
 	var overview Overview
 	api.requestJSON(http.MethodGet, "/api/v1/overview", nil, map[string]string{}, http.StatusOK, &overview)
-	if overview.Version != "0.4.0" {
+	if overview.Version != "0.5.0" {
 		t.Fatalf("version = %q", overview.Version)
 	}
 }
@@ -376,7 +376,7 @@ func TestOverviewStatsAndRecentLimit(t *testing.T) {
 
 	var got Overview
 	api.requestJSON(http.MethodGet, "/api/v1/overview", nil, nil, http.StatusOK, &got)
-	if got.Version != "0.4.0" {
+	if got.Version != "0.5.0" {
 		t.Errorf("version = %q", got.Version)
 	}
 	if got.MaxParallel != 7 {

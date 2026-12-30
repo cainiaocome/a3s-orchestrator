@@ -33,11 +33,13 @@ func main() {
 		Addr:              cfg.Addr,
 		Handler:           server.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       2 * time.Minute,
 		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 
 	go func() {
-		log.Printf("a3s orchestrator listening on %s (sandbox=%s, max_parallel=%d, auth=%v)", cfg.Addr, cfg.SandboxDomain, cfg.MaxParallel, cfg.APIKey != "")
+		log.Printf("a3s orchestrator listening on %s (sandbox=%s, max_parallel=%d, max_sandbox_ops=%d, auth=%v)", cfg.Addr, cfg.SandboxDomain, cfg.MaxParallel, cfg.MaxSandboxOps, cfg.APIKey != "")
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("http server: %v", err)
 		}
@@ -51,4 +53,7 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = httpServer.Shutdown(ctx)
+	if err := st.Close(); err != nil {
+		log.Printf("store close: %v", err)
+	}
 }
