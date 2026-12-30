@@ -9,16 +9,6 @@ those agents, queues messages per session, streams live transcripts over SSE, su
 interrupt-and-resume steering, one-shot sandbox commands and container shell discovery,
 and serves the embedded web UI.
 
-## Documentation
-
-Detailed docs live in [`docs/`](docs/README.md):
-
-- [Architecture](docs/architecture.md) — Go packages, scheduler, concurrency, sandbox lifecycle, persistence and recovery.
-- [HTTP API reference](docs/api.md) — endpoints, request/response schemas, error codes, SSE and web routes.
-- [Sessions and messages](docs/sessions.md) — session/message state machines, steering/cancel, transcript events.
-- [Runtime protocol](docs/runtime-protocol.md) — how the orchestrator invokes and consumes agent runtimes.
-- [Development](docs/development.md) — tests, UI tooling, Docker/CI and conventions.
-
 ## Repository layout
 
 ```text
