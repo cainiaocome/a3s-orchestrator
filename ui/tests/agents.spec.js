@@ -179,6 +179,23 @@ test.describe('Agent configuration modals and actions', () => {
     expect(errors).toEqual([]);
   });
 
+  test('deletes an agent from its detail page and returns to the project', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    const app = await mockApp(page);
+    await app.gotoAuthed('/agents/agt_adam');
+    await expect(page.locator('.detail-title h2')).toHaveText('Adam');
+    await expect(page.locator('.project-section table tbody tr')).toHaveCount(3);
+    await expect(page.locator('.stat-card').filter({ hasText: 'Sessions' }).first().locator('.stat-value')).toHaveText('3');
+    page.once('dialog', dialog => dialog.accept());
+    await page.locator('.project-detail-head').getByRole('button', { name: 'Delete' }).click();
+    await expect(page.locator('.toast')).toContainText('Agent deleted');
+    await expect(page).toHaveURL(/\/projects\/prj_core$/);
+    await expect(page.locator('.agent-card').filter({ hasText: 'Adam' })).toHaveCount(0);
+    await expect(page.locator('.agent-card').filter({ hasText: 'Atlas' })).toBeVisible();
+    expect(app.lastRequest('DELETE', '/api/v1/agents/agt_adam')).toBeTruthy();
+    expect(errors).toEqual([]);
+  });
+
   test('opens the live terminal and copies the container shell command with prompt fallback', async ({ page }) => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page);

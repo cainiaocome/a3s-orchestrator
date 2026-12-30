@@ -1,14 +1,16 @@
 const { test, expect, mockApp, collectPageErrors } = require('./helpers');
 
 test.describe('Session launch modal and session list', () => {
-  test('starts a session from the New session button and navigates to it', async ({ page }) => {
+  test('starts a session from an agent page and navigates to it', async ({ page }) => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page);
-    await app.gotoAuthed('/');
-    await page.locator('.topbar').getByRole('button', { name: 'New session' }).click();
+    await app.gotoAuthed('/agents/agt_adam');
+    await expect(page.locator('.detail-title h2')).toHaveText('Adam');
+    await expect(page.locator('.breadcrumbs')).toContainText('A3S Core');
+    await page.locator('.project-detail-head').getByRole('button', { name: 'New session' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Start a session' })).toBeVisible();
-
+    await expect(page.locator('#session-agent-summary')).toContainText('Adam');
     await expect(page.locator('#session-agent')).toHaveValue('agt_adam');
     await page.locator('#session-title').fill('Ship the release');
     await page.locator('#session-message').fill('Run the smoke tests and report back.');
@@ -32,13 +34,19 @@ test.describe('Session launch modal and session list', () => {
     expect(errors).toEqual([]);
   });
 
-  test('New session on an agent card selects that agent and submits it', async ({ page }) => {
+  test('drills down project -> agent -> session and locks the agent in the modal', async ({ page }) => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page);
     await app.gotoAuthed('/projects/prj_core');
     const atlas = page.locator('.agent-card').filter({ hasText: 'Atlas' });
-    await atlas.getByRole('button', { name: 'New session' }).click();
+    await expect(atlas.getByRole('button', { name: 'New session' })).toHaveCount(0);
+    await atlas.getByRole('link', { name: /Open agent/ }).click();
+    await expect(page).toHaveURL(/\/agents\/agt_atlas$/);
+    await expect(page.locator('.detail-title h2')).toHaveText('Atlas');
+    await expect(page.locator('.project-section table tbody tr')).toHaveCount(2);
+    await page.locator('.project-detail-head').getByRole('button', { name: 'New session' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.locator('#session-agent-summary')).toContainText('Atlas');
     await expect(page.locator('#session-agent')).toHaveValue('agt_atlas');
     await page.locator('#session-message').fill('Review this pull request.');
     await page.getByRole('button', { name: 'Start session' }).click();
@@ -54,7 +62,9 @@ test.describe('Session launch modal and session list', () => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page);
     await app.gotoAuthed('/sessions');
-    await page.locator('.topbar').getByRole('button', { name: 'New session' }).click();
+    await expect(page.getByRole('button', { name: 'New session' })).toHaveCount(0);
+    await page.goto('/agents/agt_adam');
+    await page.locator('.project-detail-head').getByRole('button', { name: 'New session' }).click();
     await page.locator('#session-title').fill('Empty session');
     await page.getByRole('button', { name: 'Start session' }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -69,9 +79,9 @@ test.describe('Session launch modal and session list', () => {
   test('keeps the session modal open on API errors and preserves drafts', async ({ page }) => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page);
-    await app.gotoAuthed('/');
+    await app.gotoAuthed('/agents/agt_adam');
     app.state.failNext['POST /api/v1/sessions'] = { status: 500, body: { code: 'STORE_ERROR', message: 'store unavailable' } };
-    await page.getByRole('button', { name: 'Start a session' }).click();
+    await page.locator('.project-detail-head').getByRole('button', { name: 'New session' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.locator('#session-title').fill('Will fail');
     await page.locator('#session-message').fill('Will fail on the server.');
@@ -87,8 +97,8 @@ test.describe('Session launch modal and session list', () => {
   test('session modal closes via backdrop but not when clicking inside it', async ({ page }) => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page);
-    await app.gotoAuthed('/');
-    await page.getByRole('button', { name: 'Start a session' }).click();
+    await app.gotoAuthed('/agents/agt_adam');
+    await page.locator('.project-detail-head').getByRole('button', { name: 'New session' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.locator('#session-title').click();
     await expect(page.getByRole('dialog')).toBeVisible();
@@ -101,8 +111,8 @@ test.describe('Session launch modal and session list', () => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page);
     await page.setViewportSize({ width: 390, height: 380 });
-    await app.gotoAuthed('/');
-    await page.getByRole('button', { name: 'Start a session' }).click();
+    await app.gotoAuthed('/agents/agt_adam');
+    await page.locator('.project-detail-head').getByRole('button', { name: 'New session' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     const metrics = await page.evaluate(() => {
       const body = document.querySelector('.modal-body');

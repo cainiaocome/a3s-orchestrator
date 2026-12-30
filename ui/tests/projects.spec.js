@@ -7,7 +7,7 @@ test.describe('Projects, project swarms and agent grouping', () => {
     await app.gotoAuthed('/projects');
     await expect(page.locator('.project-card')).toHaveCount(2);
 
-    await page.locator('.section-head').getByRole('button', { name: 'New project' }).click();
+    await page.locator('.page-toolbar').getByRole('button', { name: 'New project' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'New project' })).toBeVisible();
     await page.locator('#project-name').fill('Mobile App');
@@ -30,7 +30,7 @@ test.describe('Projects, project swarms and agent grouping', () => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page);
     await app.gotoAuthed('/projects');
-    await page.locator('.section-head').getByRole('button', { name: 'New project' }).click();
+    await page.locator('.page-toolbar').getByRole('button', { name: 'New project' }).click();
     await page.locator('#project-name').fill('   ');
     await page.getByRole('button', { name: 'Create project' }).click();
     await expect(page.locator('.form-error')).toContainText('Project name is required.');
@@ -105,7 +105,7 @@ test.describe('Projects, project swarms and agent grouping', () => {
     expect(errors).toEqual([]);
   });
 
-  test('shows only the project agents and sessions on a project detail page', async ({ page }) => {
+  test('keeps a project page focused on its agents and exposes only Add agent', async ({ page }) => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page);
     await app.gotoAuthed('/projects/prj_core');
@@ -113,15 +113,20 @@ test.describe('Projects, project swarms and agent grouping', () => {
     await expect(page.locator('.agent-card')).toHaveCount(2);
     await expect(page.locator('.agent-card').filter({ hasText: 'Adam' })).toBeVisible();
     await expect(page.locator('.agent-card').filter({ hasText: 'Atlas' })).toBeVisible();
-    await expect(page.locator('.project-section table tbody tr')).toHaveCount(5);
     await expect(page.locator('.stat-card').filter({ hasText: 'Agents online' })).toContainText('1 / 2');
+    await expect(page.locator('.project-detail-head').getByRole('button', { name: 'Add agent' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New session' })).toHaveCount(0);
+    await expect(page.locator('.project-section table')).toHaveCount(0);
+    await expect(page.locator('.sidebar-agents')).toContainText('Adam');
+    await expect(page.locator('.sidebar-agents')).toContainText('Atlas');
 
     await page.locator('.sidebar').getByRole('link', { name: /Research Lab/ }).click();
     await expect(page).toHaveURL(/\/projects\/prj_lab$/);
     await expect(page.locator('.project-detail-title h2')).toHaveText('Research Lab');
     await expect(page.locator('.agent-card')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'No agents in this project' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'No sessions in this project yet' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'No sessions in this project yet' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'New session' })).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
@@ -164,17 +169,21 @@ test.describe('Projects, project swarms and agent grouping', () => {
     expect(errors).toEqual([]);
   });
 
-  test('requires a project before creating an agent when none exist', async ({ page }) => {
+  test('only offers Add agent inside a project, not at workspace level', async ({ page }) => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page, { projects: [], agents: [], sessions: [] });
     await app.gotoAuthed('/projects');
-    await page.locator('.sidebar').getByRole('button', { name: 'Add agent' }).click();
-    await expect(page.locator('#agent-project')).toContainText('No projects yet');
-    await page.locator('#agent-name').fill('Orphan');
-    await page.locator('#agent-image').fill('example/orphan:latest');
-    await page.getByRole('button', { name: 'Create agent' }).click();
-    await expect(page.locator('.form-error')).toContainText('Choose a project first.');
-    expect(app.state.requests.filter(r => r.method === 'POST' && r.path === '/api/v1/agents')).toHaveLength(0);
+    await expect(page.getByRole('button', { name: 'Add agent' })).toHaveCount(0);
+    await expect(page.locator('.sidebar').getByRole('button', { name: 'Add agent' })).toHaveCount(0);
+
+    await page.locator('.page-toolbar').getByRole('button', { name: 'New project' }).click();
+    await page.locator('#project-name').fill('Alpha');
+    await page.getByRole('button', { name: 'Create project' }).click();
+    await expect(page).toHaveURL(/\/projects\/prj_new_1$/);
+    await page.locator('.project-detail-head').getByRole('button', { name: 'Add agent' }).click();
+    await expect(page.locator('#agent-project')).toContainText('Alpha');
+    await expect(page.locator('#agent-project')).toHaveValue('prj_new_1');
+    await page.getByRole('button', { name: 'Cancel' }).click();
     expect(errors).toEqual([]);
   });
 
@@ -196,15 +205,20 @@ test.describe('Projects, project swarms and agent grouping', () => {
     expect(errors).toEqual([]);
   });
 
-  test('groups session modal agent options by project', async ({ page }) => {
+  test('opens session creation from an agent context with the agent locked', async ({ page }) => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page);
-    await app.gotoAuthed('/');
-    await page.locator('.topbar').getByRole('button', { name: 'New session' }).click();
-    const opts = page.locator('#session-agent optgroup');
-    await expect(opts).toHaveCount(1);
-    await expect(opts.first()).toHaveAttribute('label', 'A3S Core');
-    await expect(page.locator('#session-agent option')).toHaveCount(2);
+    await app.gotoAuthed('/agents/agt_atlas');
+    await expect(page.locator('.detail-title h2')).toHaveText('Atlas');
+    await expect(page.locator('.breadcrumbs')).toContainText('A3S Core');
+    await expect(page.locator('.breadcrumbs')).toContainText('Atlas');
+    await page.locator('.project-detail-head').getByRole('button', { name: 'New session' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.locator('#session-agent-summary')).toContainText('Atlas');
+    await expect(page.locator('#session-agent-summary')).toContainText('Reviewer');
+    await expect(page.locator('#session-agent-summary')).toContainText('A3S Core');
+    await expect(page.locator('#session-agent')).toHaveValue('agt_atlas');
+    await expect(page.locator('#session-agent optgroup')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 

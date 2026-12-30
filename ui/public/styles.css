@@ -572,3 +572,33 @@ html.light .terminal-screen { background: #141416; color: #f4f4f5; }
 }
 [hidden] { display: none !important; }
 .transcript > * { flex: 0 0 auto; }
+
+/* Hierarchy: breadcrumbs, nested sidebar agents, agent detail */
+.breadcrumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 14px; font-size: 11.5px; color: var(--soft-foreground); }
+.breadcrumbs a { color: var(--muted-foreground); font-weight: 550; }
+.breadcrumbs a:hover { color: var(--foreground); text-decoration: none; }
+.breadcrumbs .sep { color: var(--soft-foreground); opacity: 0.55; }
+.breadcrumbs [aria-current="page"] { color: var(--foreground); font-weight: 600; }
+.detail-submeta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 9px; color: var(--soft-foreground); font-size: 11.5px; }
+.detail-submeta .agent-status { margin-left: 0; }
+.avatar-lg { width: 48px; height: 48px; border-radius: 14px; font-size: 16px; }
+.sidebar-project { display: flex; flex-direction: column; }
+.sidebar-agents { display: flex; flex-direction: column; gap: 1px; margin: 1px 0 4px 18px; padding-left: 10px; border-left: 1px solid var(--border); }
+.sidebar-agent { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 7px; color: var(--muted-foreground); font-size: 12px; }
+.sidebar-agent:hover { background: var(--muted); color: var(--foreground); text-decoration: none; }
+.sidebar-agent.active { background: var(--muted); color: var(--foreground); font-weight: 600; }
+.sidebar-agent .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.locked-entity { display: flex; align-items: center; gap: 11px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card-2); }
+.locked-name { font-size: 13px; font-weight: 650; }
+.locked-meta { margin-top: 2px; color: var(--soft-foreground); font-size: 11.5px; }
+.project-detail-head .actions { flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 760px) {
+  .project-detail-head .actions { justify-content: flex-start; }
+}
+.page-toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.page-toolbar p { margin: 0; color: var(--soft-foreground); font-size: 11.5px; }
+.page-toolbar .spacer { flex: 1; }
+@media (max-width: 760px) {
+  .page-toolbar { flex-wrap: wrap; align-items: flex-start; }
+  .page-toolbar .spacer { display: none; }
+}

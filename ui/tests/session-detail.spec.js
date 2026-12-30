@@ -129,7 +129,7 @@ test.describe('Session detail, transcript, composer and deletion', () => {
     await expect(page.getByText('Session not found')).toBeVisible();
     await page.getByRole('link', { name: 'Back to sessions' }).click();
     await expect(page).toHaveURL(/\/sessions$/);
-    await expect(page.getByRole('heading', { name: 'Sessions', level: 2 })).toBeVisible();
+    await expect(page.locator('.page-toolbar')).toContainText('Sessions are owned by agents');
     expect(errors).toEqual([]);
   });
 

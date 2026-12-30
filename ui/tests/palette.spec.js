@@ -36,8 +36,9 @@ test.describe('Command palette and global search', () => {
     const agentResult = page.locator('.palette-item').filter({ has: page.locator('.palette-kind', { hasText: /^Agent$/ }) }).filter({ hasText: 'Atlas' });
     await expect(agentResult).toContainText('Reviewer');
     await expect(agentResult).toContainText('A3S Core');
-    await page.keyboard.press('Escape');
-    await expect(page.locator('.palette')).toHaveCount(0);
+    await agentResult.click();
+    await expect(page).toHaveURL(/\/agents\/agt_atlas$/);
+    await expect(page.locator('.detail-title h2')).toHaveText('Atlas');
     expect(errors).toEqual([]);
   });
 

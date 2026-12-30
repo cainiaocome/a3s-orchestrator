@@ -31,23 +31,26 @@ test.describe('Dashboard, navigation, theme and empty states', () => {
     await page.getByRole('link', { name: 'View projects' }).click();
     await expect(page).toHaveURL(/\/projects$/);
     await expect(page.locator('.topbar h1')).toHaveText('Projects');
-    await expect(page.getByRole('heading', { name: 'Projects', level: 2 })).toBeVisible();
+    await expect(page.locator('.page-toolbar')).toContainText('2 projects grouping 2 agents');
     await expect(page.locator('.project-card')).toHaveCount(2);
 
     await page.locator('.project-card').filter({ hasText: 'A3S Core' }).getByRole('link', { name: /Open project/ }).click();
     await expect(page).toHaveURL(/\/projects\/prj_core$/);
     await expect(page.locator('.topbar h1')).toHaveText('Project');
     await expect(page.getByRole('heading', { name: 'A3S Core', level: 2 })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Swarm', level: 2 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Agents', level: 2 })).toBeVisible();
     await expect(page.locator('.agent-card').filter({ hasText: 'Adam' })).toContainText('sb-adam-1');
     await expect(page.locator('.agent-card').filter({ hasText: 'Adam' })).toContainText('3 env · 2 files');
     await expect(page.locator('.agent-card').filter({ hasText: 'Adam' })).toContainText('/opt/a3s/agent/run');
-    await expect(page.locator('.project-section table tbody tr')).toHaveCount(5);
+    await expect(page.locator('.agent-card').filter({ hasText: 'Adam' })).toContainText('3 owned');
+    await expect(page.locator('.project-section table')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'New session' })).toHaveCount(0);
+    await expect(page.locator('.project-detail-head').getByRole('button', { name: 'Add agent' })).toBeVisible();
 
     await page.getByRole('link', { name: /^Sessions/ }).click();
     await expect(page).toHaveURL(/\/sessions$/);
     await expect(page.locator('.topbar h1')).toHaveText('Sessions');
-    await expect(page.getByRole('heading', { name: 'Sessions', level: 2 })).toBeVisible();
+    await expect(page.locator('.page-toolbar')).toContainText('Sessions are owned by agents');
     await expect(page.locator('table tbody tr')).toHaveCount(5);
     await expect(page.locator('.project-filter-row')).toContainText('A3S Core');
 
@@ -71,7 +74,9 @@ test.describe('Dashboard, navigation, theme and empty states', () => {
     await app.gotoAuthed('/sessions/ses_done');
     await expect(page.locator('.topbar h1')).toHaveText('Session');
     await expect(page.getByRole('heading', { name: 'Completed session' })).toBeVisible();
-    await page.getByRole('link', { name: 'All sessions' }).click();
+    await expect(page.locator('.breadcrumbs')).toContainText('A3S Core');
+    await expect(page.locator('.breadcrumbs')).toContainText('Adam');
+    await page.locator('.sidebar .nav-item').filter({ hasText: 'Sessions' }).click();
     await expect(page).toHaveURL(/\/sessions$/);
     await page.goBack();
     await expect(page).toHaveURL(/\/sessions\/ses_done$/);
@@ -79,21 +84,24 @@ test.describe('Dashboard, navigation, theme and empty states', () => {
     expect(errors).toEqual([]);
   });
 
-  test('renders empty states and disables session creation without agents', async ({ page }) => {
+  test('renders empty states with hierarchy-preserving actions', async ({ page }) => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page, { projects: [], agents: [], sessions: [] });
     await app.gotoAuthed('/');
     await expect(page.getByRole('heading', { name: 'Create your first project' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'No sessions yet' })).toBeVisible();
-    await expect(page.locator('.topbar').getByRole('button', { name: 'New session' })).toBeDisabled();
-    await expect(page.locator('.hero').getByRole('button', { name: 'Start a session' })).toBeDisabled();
+    await expect(page.locator('.hero').getByRole('button', { name: 'New project' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New session' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add agent' })).toHaveCount(0);
     await expect(page.locator('.sidebar')).toContainText('No projects yet');
+    await expect(page.locator('.sidebar').getByRole('button', { name: 'Add agent' })).toHaveCount(0);
 
     await page.getByRole('link', { name: /^Projects/ }).click();
     await expect(page.getByRole('heading', { name: 'No projects yet' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add agent' })).toHaveCount(0);
     await page.getByRole('link', { name: /^Sessions/ }).click();
     await expect(page.getByRole('heading', { name: 'No sessions yet' })).toBeVisible();
-    await expect(page.locator('.topbar').getByRole('button', { name: 'New session' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'New session' })).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 

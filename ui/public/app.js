@@ -87,6 +87,7 @@
     const path = (location.pathname || '/').replace(/\/+$/, '') || '/';
     if (path === '/swarm' || path === '/projects') return { name: 'projects' };
     if (path.startsWith('/projects/')) return { name: 'project', id: decodeURIComponent(path.slice('/projects/'.length)) };
+    if (path.startsWith('/agents/')) return { name: 'agent', id: decodeURIComponent(path.slice('/agents/'.length)) };
     if (path === '/inbox') return { name: 'inbox' };
     if (path === '/sessions') return { name: 'sessions' };
     if (path.startsWith('/sessions/')) return { name: 'session', id: decodeURIComponent(path.slice('/sessions/'.length)) };
@@ -289,6 +290,40 @@
     const agent = agentById(session.agentId);
     const project = agent ? projectById(agent.projectId) : null;
     return project ? project.name : 'Unassigned';
+  }
+
+  function activeRouteAgentId() {
+    const route = state.route;
+    if (route.name === 'agent' || route.name === 'terminal') return route.id;
+    if (route.name === 'session') {
+      return state.activeSession?.agentId || sessionById(route.id)?.agentId || '';
+    }
+    return '';
+  }
+
+  function activeRouteProjectId() {
+    const route = state.route;
+    if (route.name === 'project') return route.id;
+    const agentId = activeRouteAgentId();
+    return agentId ? (agentById(agentId)?.projectId || '') : '';
+  }
+
+  function agentSessions(agentId) {
+    return state.sessions.filter(s => s.agentId === agentId);
+  }
+
+  function breadcrumbHTML(items) {
+    return `<nav class="breadcrumbs" aria-label="Breadcrumb">${items.filter(Boolean).map((item, idx) => {
+      const sep = idx ? `<span class="sep" aria-hidden="true">/</span>` : '';
+      if (item.href) {
+        return `${sep}<a data-link href="${escAttr(item.href)}">${esc(item.label)}</a>`;
+      }
+      return `${sep}<span aria-current="page">${esc(item.label)}</span>`;
+    }).join('')}</nav>`;
+  }
+
+  function pageToolbarHTML(description, actions = '') {
+    return `<div class="page-toolbar"><p>${description}</p><span class="spacer"></span>${actions}</div>`;
   }
 
   function formatBytes(value) {
@@ -531,13 +566,14 @@
     if (m.type === 'session') {
       const draft = m.draft || {};
       const sessionAgentId = draft.agentId !== undefined ? draft.agentId : m.agentId;
+      const sessionAgent = agentById(sessionAgentId);
       modalRoot.innerHTML = `
         <div class="modal-backdrop" data-action="modal-backdrop">
           <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
             <div class="modal-head">
               <div>
                 <h2 id="modal-title">Start a session</h2>
-                <p>Open a persistent conversation with an agent in its OpenSandbox.</p>
+                <p>${sessionAgent ? `Open a persistent conversation owned by ${esc(sessionAgent.name)} in its OpenSandbox.` : 'Open a persistent conversation with an agent in its OpenSandbox.'}</p>
               </div>
               <button class="btn btn-ghost btn-icon btn-sm close" data-action="close-modal" aria-label="Close">${ICONS.x}</button>
             </div>
@@ -545,10 +581,17 @@
               <div class="modal-body">
                 <div class="form-grid">
                   <div class="form-field full">
-                    <label for="session-agent">Agent</label>
-                    <select class="select" id="session-agent" name="agentId" required>
+                    <label>${sessionAgent ? 'Agent' : 'Choose an agent'}</label>
+                    ${sessionAgent ? `<div class="locked-entity" id="session-agent-summary">
+                      ${avatarHtml(sessionAgent)}
+                      <div>
+                        <div class="locked-name">${esc(sessionAgent.name)}</div>
+                        <div class="locked-meta">${esc(sessionAgent.role || 'Agent')} · ${esc(projectNameForAgentId(sessionAgent.id))}</div>
+                      </div>
+                      <input type="hidden" id="session-agent" name="agentId" value="${escAttr(sessionAgent.id)}" />
+                    </div>` : `<select class="select" id="session-agent" name="agentId" required>
                       ${agentOptionsHTML(sessionAgentId)}
-                    </select>
+                    </select>`}
                   </div>
                   <div class="form-field full">
                     <label for="session-title">Title <span class="hint">optional</span></label>
@@ -722,8 +765,14 @@
   function sidebarHTML() {
     const stats = computeStats();
     const route = state.route;
+    const activeProjectId = activeRouteProjectId();
+    const activeAgentId = activeRouteAgentId();
     const navItem = (target, label, icon, count) => {
-      const active = route.name === target || (target === 'sessions' && route.name === 'session') || (target === 'projects' && route.name === 'project');
+      const active = target === 'projects'
+        ? ['projects', 'project', 'agent', 'terminal'].includes(route.name)
+        : target === 'sessions'
+          ? ['sessions', 'session'].includes(route.name)
+          : route.name === target;
       return `<a class="nav-item ${active ? 'active' : ''}" data-link href="${target === 'dashboard' ? '/' : '/' + target}">
         <span class="nav-icon">${icons(icon)}</span><span>${label}</span>
         ${count !== undefined && count !== null ? `<span class="nav-count">${esc(count)}</span>` : ''}
@@ -744,23 +793,36 @@
           ${navItem('dashboard', 'Dashboard', 'dashboard')}
           ${navItem('inbox', 'Inbox', 'inbox', inboxData().attentionCount)}
           ${navItem('projects', 'Projects', 'project', state.projects.length)}
-          ${navItem('sessions', 'Sessions', 'sessions', stats.sessionsActive || state.sessions.length)}
+          ${navItem('sessions', 'Sessions', 'sessions', state.sessions.length)}
           ${navItem('settings', 'Settings', 'settings')}
           <div class="nav-group-label">Your projects</div>
           <div class="swarm-list">
             ${state.projects.map(p => {
               const agents = projectAgents(p.id);
               const running = agents.filter(a => a.status === 'running').length;
-              const active = route.name === 'project' && route.id === p.id;
-              return `<a class="swarm-item ${active ? 'active' : ''}" data-link href="/projects/${encodeURIComponent(p.id)}">
-                <span class="dot ${running ? 'success' : ''}"></span>
-                <span class="name">${esc(p.name)}</span>
-                <span class="meta">${agents.length} agent${agents.length === 1 ? '' : 's'}</span>
-              </a>`;
+              const active = activeProjectId === p.id;
+              const children = active && agents.length ? `
+                <div class="sidebar-agents">
+                  ${agents.map(a => {
+                    const m = statusMeta(a.status);
+                    const agentActive = activeAgentId === a.id;
+                    return `<a class="sidebar-agent ${agentActive ? 'active' : ''}" data-link href="/agents/${encodeURIComponent(a.id)}">
+                      <span class="dot ${m.dot} ${m.pulse ? 'is-pulsing' : ''}"></span>
+                      <span class="name">${esc(a.name)}</span>
+                    </a>`;
+                  }).join('')}
+                </div>` : '';
+              return `<div class="sidebar-project">
+                <a class="swarm-item ${active ? 'active' : ''}" data-link href="/projects/${encodeURIComponent(p.id)}">
+                  <span class="dot ${running ? 'success' : ''}"></span>
+                  <span class="name">${esc(p.name)}</span>
+                  <span class="meta">${agents.length} agent${agents.length === 1 ? '' : 's'}</span>
+                </a>
+                ${children}
+              </div>`;
             }).join('') || '<div class="soft" style="padding:6px 10px;font-size:11px">No projects yet</div>'}
           </div>
           <button class="add-agent-btn" data-action="new-project">${ICONS.plus} New project</button>
-          <button class="add-agent-btn" data-action="new-agent">${ICONS.plus} Add agent</button>
         </div>
         <div class="sidebar-footer">
           <div class="health-row">
@@ -777,15 +839,15 @@
 
   function topbarHTML() {
     let title = 'Command center';
-    let subtitle = 'Run sessions with your project swarms in isolated OpenSandbox environments.';
-    if (state.route.name === 'projects') { title = 'Projects'; subtitle = 'Group your swarm into projects. Every agent belongs to exactly one project.'; }
-    if (state.route.name === 'project') { title = 'Project'; subtitle = 'Project swarm, agent sandboxes and their sessions.'; }
+    let subtitle = 'Projects group agents; each agent runs in its own OpenSandbox and owns its sessions.';
+    if (state.route.name === 'projects') { title = 'Projects'; subtitle = 'Projects group agents. Every agent belongs to exactly one project.'; }
+    if (state.route.name === 'project') { title = 'Project'; subtitle = 'Project agents and their sandboxes. Open an agent to manage its sessions.'; }
+    if (state.route.name === 'agent') { title = 'Agent'; subtitle = 'Agent profile, sandbox state and the sessions it owns.'; }
     if (state.route.name === 'inbox') { title = 'Inbox'; subtitle = 'Failures, agent errors and work waiting for attention.'; }
-    if (state.route.name === 'sessions') { title = 'Sessions'; subtitle = 'Persistent conversations with your agents.'; }
+    if (state.route.name === 'sessions') { title = 'Sessions'; subtitle = 'Find and open sessions owned by your agents across projects.'; }
     if (state.route.name === 'session') { title = 'Session'; subtitle = 'Conversation transcript, live output and token usage.'; }
     if (state.route.name === 'terminal') { title = 'Terminal'; subtitle = 'Live shell in the agent sandbox container.'; }
     if (state.route.name === 'settings') { title = 'Settings'; subtitle = 'Connection, runtime and API reference.'; }
-    const newSessionDisabled = state.agents.length === 0 ? 'disabled' : '';
     return `
       <header class="topbar">
         <div class="topbar-title">
@@ -795,7 +857,6 @@
         <div class="topbar-actions">
           <button class="btn btn-outline btn-sm palette-trigger" data-action="open-palette" title="Search or run a command" aria-label="Search or run a command">${ICONS.search}<span>Search</span><kbd>⌘K</kbd></button>
           <button class="btn btn-outline btn-sm btn-icon" data-action="refresh" title="Refresh" aria-label="Refresh">${ICONS.refresh}</button>
-          <button class="btn btn-primary" data-action="new-session" ${newSessionDisabled}>${ICONS.plus} New session</button>
         </div>
       </header>`;
   }
@@ -830,7 +891,6 @@
         ${showAgentCards && agents.length ? `<div class="agent-grid project-agent-grid">${agents.map(a => agentCardHTML(a, true)).join('')}</div>` : ''}
         <div class="project-card-footer">
           <a class="btn btn-outline btn-sm" data-link href="/projects/${encodeURIComponent(project.id)}">Open project ${ICONS.arrowRight}</a>
-          <button class="btn btn-ghost btn-sm" data-action="new-agent" data-project-id="${escAttr(project.id)}">${ICONS.plus} Add agent</button>
         </div>
       </div>`;
   }
@@ -839,6 +899,7 @@
     const limits = agent.resourceLimits || {};
     const busyStart = state.busy.has('agent:' + agent.id);
     const running = agent.status === 'running' || agent.status === 'starting';
+    const sessionCount = agentSessions(agent.id).length;
     return `
       <div class="agent-card">
         <div class="agent-card-top">
@@ -857,11 +918,12 @@
             <div class="kv-row"><span class="k">Runtime</span><span class="v mono">${esc((agent.runtime && agent.runtime.length) ? agent.runtime.join(' ') : '/opt/a3s/agent/run')}</span></div>
             <div class="kv-row"><span class="k">Limits</span><span class="v mono">${esc(limits.cpu || 'default')} CPU · ${esc(limits.memory || 'default')} RAM</span></div>
             ${(Object.keys(agent.env || {}).length || (agent.files || []).length) ? `<div class="kv-row"><span class="k">Sandbox config</span><span class="v mono">${Object.keys(agent.env || {}).length} env · ${(agent.files || []).length} files</span></div>` : ''}
+            <div class="kv-row"><span class="k">Sessions</span><span class="v">${sessionCount} owned</span></div>
             <div class="kv-row"><span class="k">Last active</span><span class="v">${esc(timeAgo(agent.lastActiveAt))}</span></div>
           </div>` : ''}
         ${agent.lastError ? `<div class="form-error" style="margin-top:0">${esc(agent.lastError)}</div>` : ''}
         <div class="agent-card-footer">
-          <button class="btn btn-outline btn-sm" data-action="agent-session" data-id="${escAttr(agent.id)}">${ICONS.message} New session</button>
+          <a class="btn btn-outline btn-sm" data-link href="/agents/${encodeURIComponent(agent.id)}">Open agent ${ICONS.arrowRight}</a>
           ${running
             ? `<button class="btn btn-outline btn-sm" data-action="agent-stop" data-id="${escAttr(agent.id)}" ${busyStart ? 'disabled' : ''}>${busyStart ? '<span class="spinner"></span>' : ICONS.stop} Stop</button>`
             : `<button class="btn btn-outline btn-sm" data-action="agent-start" data-id="${escAttr(agent.id)}" ${busyStart ? 'disabled' : ''}>${busyStart ? '<span class="spinner"></span>' : ICONS.play} Start</button>`}
@@ -893,19 +955,17 @@
 
   function recentSessionsHTML(sessions, limit = 5) {
     if (!sessions.length) {
-      return `<div class="empty-state"><div class="icon">${ICONS.sessions}</div><h3>No sessions yet</h3><p>Start a session and it will show up here with its live transcript.</p>${state.agents.length ? `<button class="btn btn-primary btn-sm" data-action="new-session">${ICONS.plus} Start a session</button>` : ''}</div>`;
+      return `<div class="empty-state"><div class="icon">${ICONS.sessions}</div><h3>No sessions yet</h3><p>Open an agent from a project and start a session; it will show up here with its live transcript.</p><a class="btn btn-outline btn-sm" data-link href="/projects">Browse projects</a></div>`;
     }
     return `<div class="table-wrap"><table>
-      <thead><tr><th>Session</th><th>Agent</th><th>Project</th><th>Status</th><th>Updated</th></tr></thead>
+      <thead><tr><th>Session</th><th>Agent</th><th>Status</th></tr></thead>
       <tbody>${sessions.slice(0, limit).map(s => {
         const agent = agentById(s.agentId);
         const agentName = s.agentName || agent?.name || 'Unknown';
         return `<tr class="clickable" data-action="open-session" data-id="${escAttr(s.id)}">
-          <td class="session-title-cell"><div class="title">${esc(s.title || 'Untitled session')}</div><div class="sub">${esc(timeAgo(s.updatedAt || s.createdAt))}</div></td>
+          <td class="session-title-cell"><div class="title">${esc(s.title || 'Untitled session')}</div><div class="sub">${esc(projectNameForSession(s))} · ${esc(timeAgo(s.updatedAt || s.createdAt))}</div></td>
           <td><span class="agent-mini">${agent ? avatarHtml(agent) : `<span class="avatar avatar-0">${esc(initials(agentName))}</span>`}<span>${esc(agentName)}</span></span></td>
-          <td><span class="project-chip">${esc(projectNameForSession(s))}</span></td>
           <td>${sessionStatusPill(s.status)}</td>
-          <td class="muted">${esc(s.messageCount || 0)} msg</td>
         </tr>`;
       }).join('')}</tbody>
     </table></div>`;
@@ -922,13 +982,11 @@
           <span class="chip">${stats.projectsTotal} project${stats.projectsTotal === 1 ? '' : 's'}</span>
           ${inboxData().attentionCount ? `<a class="chip danger-chip" data-link href="/inbox"><span class="dot danger"></span>${inboxData().attentionCount} need${inboxData().attentionCount === 1 ? 's' : ''} attention</a>` : '<span class="chip">Agent config via API</span>'}
         </div>
-        <h2>Projects, swarms, many sessions.</h2>
-        <p>Group your agents into projects. Every agent lives in one project, runs in its own OpenSandbox container, and keeps independent persistent sessions with live thoughts, tool calls and token usage.</p>
+        <h2>Projects, agents, sessions.</h2>
+        <p>Projects group agents. Each agent runs in its own OpenSandbox container and owns independent persistent sessions with live thoughts, tool calls and token usage.</p>
         <div class="hero-actions">
-          <button class="btn btn-primary" data-action="new-session" ${state.agents.length === 0 ? 'disabled' : ''}>${ICONS.message} Start a session</button>
-          <button class="btn btn-outline" data-action="new-project">${ICONS.plus} New project</button>
-          <button class="btn btn-ghost" data-action="new-agent">${ICONS.plus} Add an agent</button>
-          <a class="btn btn-ghost" data-link href="/projects">View projects ${ICONS.arrowRight}</a>
+          <button class="btn btn-primary" data-action="new-project">${ICONS.plus} New project</button>
+          <a class="btn btn-outline" data-link href="/projects">View projects ${ICONS.arrowRight}</a>
         </div>
       </div>
       <div class="stats-grid">
@@ -985,11 +1043,10 @@
 
   function projectsHTML() {
     return `
-      <div class="section-head">
-        <div><h2>Projects</h2><p>${state.projects.length} project${state.projects.length === 1 ? '' : 's'} grouping ${state.agents.length} agent${state.agents.length === 1 ? '' : 's'}. Each agent belongs to exactly one project.</p></div>
-        <span class="spacer"></span>
-        <button class="btn btn-primary" data-action="new-project">${ICONS.plus} New project</button>
-      </div>
+      ${pageToolbarHTML(
+        `${state.projects.length} project${state.projects.length === 1 ? '' : 's'} grouping ${state.agents.length} agent${state.agents.length === 1 ? '' : 's'}. Each agent belongs to exactly one project.`,
+        `<button class="btn btn-primary" data-action="new-project">${ICONS.plus} New project</button>`
+      )}
       ${state.projects.length ? `<div class="project-grid">${state.projects.map(p => projectCardHTML(p)).join('')}</div>` : `
         <div class="card"><div class="empty-state"><div class="icon">${ICONS.project}</div><h3>No projects yet</h3><p>Create a project to group agents into a swarm. Every agent belongs to one project.</p><button class="btn btn-primary btn-sm" data-action="new-project">${ICONS.plus} New project</button></div></div>`}`;
   }
@@ -997,18 +1054,18 @@
   function projectDetailHTML() {
     const project = projectById(state.route.id);
     if (!project) {
-      return `<div class="card"><div class="empty-state"><div class="icon">${ICONS.project}</div><h3>Project not found</h3><p>It may have been deleted or the link is outdated.</p><a class="btn btn-outline btn-sm" data-link href="/projects">${ICONS.chevronLeft} All projects</a></div></div>`;
+      return `${breadcrumbHTML([{ label: 'Projects', href: '/projects' }, { label: 'Project not found' }])}
+        <div class="card"><div class="empty-state"><div class="icon">${ICONS.project}</div><h3>Project not found</h3><p>It may have been deleted or the link is outdated.</p><a class="btn btn-outline btn-sm" data-link href="/projects">${ICONS.chevronLeft} All projects</a></div></div>`;
     }
     const agents = projectAgents(project.id);
     const sessions = projectSessions(project.id);
     const running = agents.filter(a => a.status === 'running').length;
     const active = sessions.filter(s => s.status === 'running' || s.status === 'queued').length;
     const tokens = sessions.reduce((sum, s) => sum + Number(s.usage?.totalTokens || 0), 0);
-    const sortedSessions = sessions.slice().sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
     return `
-      <div style="margin-bottom:12px"><a class="btn btn-ghost btn-sm" data-link href="/projects" style="padding-left:0">${ICONS.chevronLeft} All projects</a></div>
-      <div class="project-detail-head">
-        <div class="project-detail-title">
+      ${breadcrumbHTML([{ label: 'Projects', href: '/projects' }, { label: project.name }])}
+      <div class="project-detail-head detail-head">
+        <div class="project-detail-title detail-title">
           <span class="project-icon project-icon-lg">${ICONS.project}</span>
           <div>
             <h2>${esc(project.name)}</h2>
@@ -1016,7 +1073,7 @@
           </div>
         </div>
         <div class="actions">
-          <button class="btn btn-outline btn-sm" data-action="new-agent" data-project-id="${escAttr(project.id)}">${ICONS.plus} Add agent</button>
+          <button class="btn btn-primary btn-sm" data-action="new-agent" data-project-id="${escAttr(project.id)}">${ICONS.plus} Add agent</button>
           <button class="btn btn-outline btn-sm" data-action="project-edit" data-id="${escAttr(project.id)}">${ICONS.edit} Edit</button>
           <button class="btn btn-danger-ghost btn-sm" data-action="project-delete" data-id="${escAttr(project.id)}">${ICONS.trash} Delete</button>
         </div>
@@ -1035,7 +1092,7 @@
         <div class="stat-card">
           <div class="stat-label">Total sessions</div>
           <div class="stat-value">${sessions.length}</div>
-          <div class="stat-sub"><span class="dot"></span>Across all project agents</div>
+          <div class="stat-sub"><span class="dot"></span>Owned by project agents</div>
         </div>
         <div class="stat-card">
           <div class="stat-label">Tokens used</div>
@@ -1045,26 +1102,126 @@
       </div>
       <section class="project-section">
         <div class="section-head">
-          <div><h2>Swarm</h2><p>${agents.length} agent${agents.length === 1 ? '' : 's'} in this project. Each runs its runtime in its own sandbox with independent sessions.</p></div>
-          <span class="spacer"></span>
-          <button class="btn btn-primary btn-sm" data-action="new-agent" data-project-id="${escAttr(project.id)}">${ICONS.plus} Add agent</button>
+          <div><h2>Agents</h2><p>${agents.length} agent${agents.length === 1 ? '' : 's'} in this project. Open an agent to manage its sandbox and sessions.</p></div>
         </div>
         ${agents.length ? `<div class="agent-grid">${agents.map(a => agentCardHTML(a, true)).join('')}</div>` : `
-          <div class="card"><div class="empty-state"><div class="icon">${ICONS.swarm}</div><h3>No agents in this project</h3><p>Add an agent to this project to start a swarm.</p><button class="btn btn-primary btn-sm" data-action="new-agent" data-project-id="${escAttr(project.id)}">${ICONS.plus} Add agent</button></div></div>`}
-      </section>
-      <section class="project-section">
-        <div class="section-head">
-          <div><h2>Project sessions</h2><p>Persistent sessions owned by this project's agents.</p></div>
-          <span class="spacer"></span>
-          <button class="btn btn-outline btn-sm" data-action="new-session" data-project-id="${escAttr(project.id)}" ${agents.length === 0 ? 'disabled' : ''}>${ICONS.plus} New session</button>
-        </div>
-        <div class="card">
-          ${sortedSessions.length ? `<div class="table-wrap"><table>
-            <thead><tr><th>Session</th><th>Project</th><th>Agent</th><th>Status</th><th>Updated</th><th>Messages</th><th>Tokens</th></tr></thead>
-            <tbody>${sortedSessions.map(sessionRowHTML).join('')}</tbody>
-          </table></div>` : `<div class="empty-state"><div class="icon">${ICONS.sessions}</div><h3>No sessions in this project yet</h3><p>Start a session with one of the project's agents.</p>${agents.length ? `<button class="btn btn-primary btn-sm" data-action="new-session">${ICONS.plus} Start a session</button>` : ''}</div>`}
-        </div>
+          <div class="card"><div class="empty-state"><div class="icon">${ICONS.swarm}</div><h3>No agents in this project</h3><p>Add an agent to this project to start building its swarm.</p><button class="btn btn-primary btn-sm" data-action="new-agent" data-project-id="${escAttr(project.id)}">${ICONS.plus} Add agent</button></div></div>`}
       </section>`;
+  }
+
+  function agentSessionRowHTML(session) {
+    return `
+      <tr class="clickable" data-action="open-session" data-id="${escAttr(session.id)}">
+        <td class="session-title-cell">
+          <div class="title">${esc(session.title || 'Untitled session')}</div>
+          <div class="sub">${esc(session.id)}</div>
+        </td>
+        <td>${sessionStatusPill(session.status)}</td>
+        <td class="muted">${esc(timeAgo(session.updatedAt || session.lastActiveAt || session.createdAt))}</td>
+        <td class="muted">${esc(session.messageCount || 0)}</td>
+        <td class="muted">${session.usage?.totalTokens ? formatNumber(session.usage.totalTokens) : '—'}</td>
+      </tr>`;
+  }
+
+  function agentDetailHTML() {
+    const agent = agentById(state.route.id);
+    if (!agent) {
+      return `${breadcrumbHTML([{ label: 'Projects', href: '/projects' }, { label: 'Agent not found' }])}
+        <div class="card"><div class="empty-state"><div class="icon">${ICONS.swarm}</div><h3>Agent not found</h3><p>It may have been deleted or the link is outdated.</p><a class="btn btn-outline btn-sm" data-link href="/projects">${ICONS.chevronLeft} All projects</a></div></div>`;
+    }
+    const project = projectById(agent.projectId);
+    const sessions = agentSessions(agent.id).slice().sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
+    const active = sessions.filter(s => s.status === 'running' || s.status === 'queued').length;
+    const tokens = sessions.reduce((sum, s) => sum + Number(s.usage?.totalTokens || 0), 0);
+    const cost = sessions.reduce((sum, s) => sum + Number(s.usage?.cost || 0), 0);
+    const limits = agent.resourceLimits || {};
+    const busy = state.busy.has('agent:' + agent.id);
+    const running = agent.status === 'running' || agent.status === 'starting';
+    const projectHref = agent.projectId ? '/projects/' + encodeURIComponent(agent.projectId) : '';
+    return `
+      ${breadcrumbHTML([
+        { label: 'Projects', href: '/projects' },
+        project ? { label: project.name, href: projectHref } : { label: 'Unassigned' },
+        { label: agent.name },
+      ])}
+      <div class="project-detail-head detail-head">
+        <div class="project-detail-title detail-title">
+          ${avatarHtml(agent, 'avatar-lg')}
+          <div>
+            <h2>${esc(agent.name)}</h2>
+            <p>${esc(agent.description || 'No description yet. Configure this agent to give it a role.')}</p>
+            <div class="detail-submeta">
+              ${agentStatusPill(agent.status)}
+              <span>${esc(agent.role || 'Agent')}</span>
+              ${project ? `<span class="project-chip">${esc(project.name)}</span>` : ''}
+            </div>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn btn-primary btn-sm" data-action="new-session" data-agent-id="${escAttr(agent.id)}">${ICONS.plus} New session</button>
+          ${running
+            ? `<button class="btn btn-outline btn-sm" data-action="agent-stop" data-id="${escAttr(agent.id)}" ${busy ? 'disabled' : ''}>${busy ? '<span class="spinner"></span>' : ICONS.stop} Stop</button>
+               <button class="btn btn-outline btn-sm btn-icon" data-action="agent-terminal" data-id="${escAttr(agent.id)}" title="Open terminal" aria-label="Open terminal">${ICONS.terminal}</button>`
+            : `<button class="btn btn-outline btn-sm" data-action="agent-start" data-id="${escAttr(agent.id)}" ${busy ? 'disabled' : ''}>${busy ? '<span class="spinner"></span>' : ICONS.play} Start</button>`}
+          <button class="btn btn-outline btn-sm" data-action="agent-edit" data-id="${escAttr(agent.id)}">${ICONS.edit} Edit</button>
+          <button class="btn btn-danger-ghost btn-sm" data-action="agent-delete" data-id="${escAttr(agent.id)}">${ICONS.trash} Delete</button>
+        </div>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-label">Sessions</div>
+          <div class="stat-value">${sessions.length}</div>
+          <div class="stat-sub"><span class="dot"></span>Owned by this agent</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Active sessions</div>
+          <div class="stat-value">${active}</div>
+          <div class="stat-sub"><span class="dot pending"></span>${sessions.filter(s => s.status === 'running').length} running · ${sessions.filter(s => s.status === 'queued').length} queued</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Tokens used</div>
+          <div class="stat-value">${formatNumber(tokens)}</div>
+          <div class="stat-sub"><span class="dot violet"></span>Across all sessions</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Cost reported</div>
+          <div class="stat-value">${esc(formatCost(cost))}</div>
+          <div class="stat-sub"><span class="dot success"></span>Agent runtime usage</div>
+        </div>
+      </div>
+      <div class="dashboard-grid">
+        <section class="project-section" style="margin-top:0">
+          <div class="section-head">
+            <div><h2>Sessions</h2><p>${sessions.length} persistent session${sessions.length === 1 ? '' : 's'} owned by ${esc(agent.name)}.</p></div>
+          </div>
+          <div class="card">
+            ${sessions.length ? `<div class="table-wrap"><table>
+              <thead><tr><th>Session</th><th>Status</th><th>Updated</th><th>Messages</th><th>Tokens</th></tr></thead>
+              <tbody>${sessions.map(agentSessionRowHTML).join('')}</tbody>
+            </table></div>` : `<div class="empty-state"><div class="icon">${ICONS.sessions}</div><h3>No sessions with ${esc(agent.name)} yet</h3><p>Start a session to give this agent a persistent conversation with its own transcript and context.</p><button class="btn btn-primary btn-sm" data-action="new-session" data-agent-id="${escAttr(agent.id)}">${ICONS.plus} New session</button></div>`}
+          </div>
+        </section>
+        <aside style="display:flex;flex-direction:column;gap:16px">
+          <section class="card">
+            <div class="card-header"><div><h2>Agent details</h2><div class="sub">${esc(agent.id)}</div></div></div>
+            <div class="card-body">
+              <div class="kv-list">
+                <div class="kv-row"><span class="k">Project</span><span class="v">${project ? `<a data-link href="${projectHref}">${esc(project.name)}</a>` : 'Unassigned'}</span></div>
+                <div class="kv-row"><span class="k">Role</span><span class="v">${esc(agent.role || 'Agent')}</span></div>
+                <div class="kv-row"><span class="k">Status</span><span class="v">${esc(statusMeta(agent.status).label)}</span></div>
+                <div class="kv-row"><span class="k">Image</span><span class="v mono">${esc(agent.image || '—')}</span></div>
+                <div class="kv-row"><span class="k">Sandbox</span><span class="v mono">${esc(agent.sandboxId || 'not started')}</span></div>
+                <div class="kv-row"><span class="k">Runtime</span><span class="v mono">${esc((agent.runtime && agent.runtime.length) ? agent.runtime.join(' ') : '/opt/a3s/agent/run')}</span></div>
+                <div class="kv-row"><span class="k">Limits</span><span class="v mono">${esc(limits.cpu || 'default')} CPU · ${esc(limits.memory || 'default')} RAM</span></div>
+                <div class="kv-row"><span class="k">Config</span><span class="v mono">${Object.keys(agent.env || {}).length} env · ${(agent.files || []).length} files</span></div>
+                <div class="kv-row"><span class="k">Last active</span><span class="v">${esc(timeAgo(agent.lastActiveAt))}</span></div>
+              </div>
+              ${running ? `<div style="margin-top:14px"><button class="btn btn-outline btn-sm" style="width:100%" data-action="agent-shell" data-id="${escAttr(agent.id)}">${ICONS.terminal} Copy docker exec</button></div>` : ''}
+            </div>
+          </section>
+          ${agent.lastError ? `<div class="form-error" style="margin-top:0">${esc(agent.lastError)}</div>` : ''}
+        </aside>
+      </div>`;
   }
 
   function inboxHTML() {
@@ -1153,11 +1310,10 @@
         <div class="inbox-list">${rows}</div>
       </section>` : '';
     return `
-      <div class="section-head">
-        <div><h2>Inbox</h2><p>What needs your attention across all projects: ${data.attentionCount} item${data.attentionCount === 1 ? '' : 's'} require action${data.queued.length ? `, ${data.queued.length} waiting in queue` : ''}${data.running.length ? `, ${data.running.length} running` : ''}.</p></div>
-        <span class="spacer"></span>
-        <button class="btn btn-outline btn-sm" data-action="refresh">${ICONS.refresh} Refresh</button>
-      </div>
+      ${pageToolbarHTML(
+        `What needs your attention across all projects: ${data.attentionCount} item${data.attentionCount === 1 ? '' : 's'} require action${data.queued.length ? `, ${data.queued.length} waiting in queue` : ''}${data.running.length ? `, ${data.running.length} running` : ''}.`,
+        `<button class="btn btn-outline btn-sm" data-action="refresh">${ICONS.refresh} Refresh</button>`
+      )}
       ${section('Needs attention', 'Failed sessions and agent sandbox errors.', failedRows + agentErrorRows)}
       ${section('Waiting in queue', 'Sessions with queued turns waiting for an agent.', queueRows)}
       ${section('Running now', 'Active agent turns across projects.', runningRows)}`;
@@ -1179,13 +1335,21 @@
   function terminalHTML() {
     const agent = agentById(state.route.id);
     if (!agent) {
-      return `<div class="card"><div class="empty-state"><div class="icon">${ICONS.terminal}</div><h3>Agent not found</h3><p>It may have been deleted.</p><a class="btn btn-outline btn-sm" data-link href="/projects">${ICONS.chevronLeft} All projects</a></div></div>`;
+      return `${breadcrumbHTML([{ label: 'Projects', href: '/projects' }, { label: 'Agent not found' }])}
+        <div class="card"><div class="empty-state"><div class="icon">${ICONS.terminal}</div><h3>Agent not found</h3><p>It may have been deleted.</p><a class="btn btn-outline btn-sm" data-link href="/projects">${ICONS.chevronLeft} All projects</a></div></div>`;
     }
     const project = projectById(agent.projectId);
-    const backHref = agent.projectId ? '/projects/' + encodeURIComponent(agent.projectId) : '/projects';
+    const projectHref = agent.projectId ? '/projects/' + encodeURIComponent(agent.projectId) : '';
+    const agentHref = '/agents/' + encodeURIComponent(agent.id);
+    const crumbs = breadcrumbHTML([
+      { label: 'Projects', href: '/projects' },
+      project ? { label: project.name, href: projectHref } : { label: 'Unassigned' },
+      { label: agent.name, href: agentHref },
+      { label: 'Terminal' },
+    ]);
     if (agent.status !== 'running' || !agent.sandboxId) {
       return `
-        <div style="margin-bottom:12px"><a class="btn btn-ghost btn-sm" data-link href="${backHref}" style="padding-left:0">${ICONS.chevronLeft} Back to project</a></div>
+        ${crumbs}
         <div class="card"><div class="empty-state">
           <div class="icon">${ICONS.terminal}</div>
           <h3>${esc(agent.name)} is not running</h3>
@@ -1196,8 +1360,8 @@
     const terminal = terminalAgentState(agent.id);
     const running = terminal.running;
     return `
-      <div style="margin-bottom:12px"><a class="btn btn-ghost btn-sm" data-link href="${backHref}" style="padding-left:0">${ICONS.chevronLeft} Back to ${esc(project?.name || 'project')}</a></div>
-      <div class="project-detail-head">
+      ${crumbs}
+      <div class="project-detail-head detail-head">
         <div class="project-detail-title">
           <span class="avatar avatar-${avatarIndex(agent.id)}">${esc(initials(agent.name))}</span>
           <div>
@@ -1246,11 +1410,7 @@
         }).join('')}
       </div>` : '';
     return `
-      <div class="section-head">
-        <div><h2>Sessions</h2><p>Persistent conversations with agents across your projects. Each session keeps its own transcript, context and usage.</p></div>
-        <span class="spacer"></span>
-        <button class="btn btn-primary" data-action="new-session" ${state.agents.length === 0 ? 'disabled' : ''}>${ICONS.plus} New session</button>
-      </div>
+      ${pageToolbarHTML('Sessions are owned by agents. Open an agent to start a new session; this view indexes them across projects.')}
       ${projectFilters}
       <div class="filter-row status-filter-row">
         ${filters.map(([key, label]) => `<button class="filter-btn ${state.sessionFilter === key ? 'active' : ''}" data-action="filter-sessions" data-filter="${key}">${label}${key !== 'all' ? ` <span class="count">${counts[key] || 0}</span>` : ` <span class="count">${projectScoped.length}</span>`}</button>`).join('')}
@@ -1259,7 +1419,7 @@
         ${sorted.length ? `<div class="table-wrap"><table>
           <thead><tr><th>Session</th><th>Project</th><th>Agent</th><th>Status</th><th>Updated</th><th>Messages</th><th>Tokens</th></tr></thead>
           <tbody>${sorted.map(sessionRowHTML).join('')}</tbody>
-        </table></div>` : `<div class="empty-state"><div class="icon">${ICONS.sessions}</div><h3>${state.sessions.length ? 'No sessions in this view' : 'No sessions yet'}</h3><p>${state.sessions.length ? 'Try another filter or open a new session.' : 'Pick an agent, start a session, and watch the conversation unfold.'}</p>${state.agents.length ? `<button class="btn btn-primary btn-sm" data-action="new-session">${ICONS.plus} Start a session</button>` : ''}</div>`}
+        </table></div>` : `<div class="empty-state"><div class="icon">${ICONS.sessions}</div><h3>${state.sessions.length ? 'No sessions in this view' : 'No sessions yet'}</h3><p>${state.sessions.length ? 'Try another filter to see more sessions.' : 'Open an agent from a project to start its first session.'}</p><a class="btn btn-outline btn-sm" data-link href="/projects">Browse projects</a></div>`}
       </div>`;
   }
 
@@ -1419,12 +1579,20 @@
       return `<div class="card"><div class="empty-state"><div class="icon">${ICONS.sessions}</div><h3>Session not found</h3><p>It may have been deleted.</p><a class="btn btn-outline btn-sm" data-link href="/sessions">${ICONS.chevronLeft} Back to sessions</a></div></div>`;
     }
     const agent = agentById(session.agentId);
+    const project = agent ? projectById(agent.projectId) : null;
+    const projectHref = agent?.projectId ? '/projects/' + encodeURIComponent(agent.projectId) : '';
+    const agentHref = agent ? '/agents/' + encodeURIComponent(agent.id) : '';
     const active = session.status === 'running' || session.status === 'queued';
     const usage = session.usage || {};
     const s = statusMeta(session.status);
     const messageCount = (session.messages || []).length;
     return `
-      <div style="margin-bottom:12px"><a class="btn btn-ghost btn-sm" data-link href="/sessions" style="padding-left:0">${ICONS.chevronLeft} All sessions</a></div>
+      ${breadcrumbHTML([
+        { label: 'Projects', href: '/projects' },
+        project ? { label: project.name, href: projectHref } : { label: 'Unassigned' },
+        agent ? { label: agent.name, href: agentHref } : { label: session.agentName || 'Unknown agent' },
+        { label: 'Session' },
+      ])}
       <div class="session-detail-head">
         <div>
           <h2>${esc(session.title || 'Untitled session')}</h2>
@@ -1590,9 +1758,7 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
     const matches = (...values) => !q || values.some(v => String(v || '').toLowerCase().includes(q));
     const items = [];
     const actions = [
-      { label: 'New session', hint: 'Start a conversation with an agent', action: 'new-session' },
-      { label: 'New project', hint: 'Create a project swarm', action: 'new-project' },
-      { label: 'New agent', hint: 'Add an agent to a project', action: 'new-agent' },
+      { label: 'New project', hint: 'Create a project to group agents', action: 'new-project' },
       { label: 'Open Inbox', hint: 'Failures, waiting and running work', path: '/inbox' },
       { label: 'Open Dashboard', hint: 'Workspace overview', path: '/' },
       { label: 'Open Projects', hint: 'All project swarms', path: '/projects' },
@@ -1625,7 +1791,7 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
       items.push({
         kind: 'Agent', label: agent.name,
         sub: `${agent.role || 'Agent'} · ${project?.name || 'Unassigned'} · ${agent.status}`,
-        run: () => navigate(agent.projectId ? '/projects/' + encodeURIComponent(agent.projectId) : '/projects'),
+        run: () => navigate('/agents/' + encodeURIComponent(agent.id)),
       });
     }
     const sessionItems = state.sessions.slice().sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
@@ -1736,6 +1902,7 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
     if (terminalInput && state.route.name === 'terminal' && state.terminal) state.terminal.draft = terminalInput.value;
     const pageHtml = state.route.name === 'projects' ? projectsHTML()
       : state.route.name === 'project' ? projectDetailHTML()
+      : state.route.name === 'agent' ? agentDetailHTML()
       : state.route.name === 'inbox' ? inboxHTML()
       : state.route.name === 'sessions' ? sessionsHTML()
       : state.route.name === 'session' ? sessionDetailHTML()
@@ -1923,8 +2090,15 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
       return;
     }
     if (msg.type === 'agent.deleted') {
+      const deleted = agentById(payload.agentId);
+      const projectId = deleted?.projectId || '';
       state.agents = state.agents.filter(a => a.id !== payload.agentId);
-      scheduleRender();
+      state.sessions = state.sessions.filter(s => s.agentId !== payload.agentId);
+      if ((state.route.name === 'agent' || state.route.name === 'terminal') && state.route.id === payload.agentId) {
+        navigate(projectId ? '/projects/' + encodeURIComponent(projectId) : '/projects');
+      } else {
+        scheduleRender();
+      }
       return;
     }
     if (msg.type === 'session.updated') {
@@ -2296,15 +2470,14 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
   async function handleAction(action, el) {
     switch (action) {
       case 'new-session': {
-        if (!state.agents.length) { toast('Create an agent first', 'error'); return; }
-        const projectId = el.dataset.projectId || '';
-        const preferred = projectId
-          ? state.agents.find(a => a.projectId === projectId)
-          : null;
-        openModal({ type: 'session', agentId: (preferred || state.agents[0]).id });
+        const agentId = el.dataset.agentId || el.dataset.id || '';
+        const agent = agentById(agentId);
+        if (!agent) { toast('Open an agent to start a session', 'error'); return; }
+        openModal({ type: 'session', agentId: agent.id });
         return;
       }
       case 'agent-session':
+        if (!el.dataset.id) return;
         openModal({ type: 'session', agentId: el.dataset.id });
         return;
       case 'new-agent':
@@ -2496,6 +2669,9 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
         const agent = agentById(el.dataset.id);
         if (!agent) return;
         if (!window.confirm(`Delete agent "${agent.name}", its sessions and stop its sandbox?`)) return;
+        const projectId = agent.projectId;
+        const wasOnAgent = state.route.name === 'agent' && state.route.id === agent.id;
+        const wasOnTerminal = state.route.name === 'terminal' && state.route.id === agent.id;
         withBusy('agent:' + agent.id, async () => {
           await api('/api/v1/agents/' + encodeURIComponent(agent.id), { method: 'DELETE' });
           state.agents = state.agents.filter(a => a.id !== agent.id);
@@ -2503,7 +2679,11 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
           if (state.activeSessionId && state.activeSession?.agentId === agent.id) {
             state.activeSessionId = null;
             state.activeSession = null;
-            navigate('/sessions');
+          }
+          if (wasOnAgent || wasOnTerminal) {
+            navigate(projectId ? '/projects/' + encodeURIComponent(projectId) : '/projects');
+          } else {
+            scheduleRender();
           }
           toast('Agent deleted');
         }).catch(err => toast(err.message, 'error'));
