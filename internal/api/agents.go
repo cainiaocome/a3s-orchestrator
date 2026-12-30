@@ -322,6 +322,7 @@ func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, sessionID := range deletedSessions {
+		removeSessionAttachments(s.cfg.StatePath, sessionID)
 		s.hub.Broadcast("session.deleted", map[string]any{"sessionId": sessionID})
 	}
 	s.hub.Broadcast("agent.deleted", map[string]any{"agentId": id})

@@ -29,6 +29,15 @@
     brain: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 4A3.5 3.5 0 0 0 6 7.5 3.5 3.5 0 0 0 4.5 14 3.5 3.5 0 0 0 8 18.5 3 3 0 0 0 12 20V4a2 2 0 0 0-2.5 0ZM14.5 4A3.5 3.5 0 0 1 18 7.5a3.5 3.5 0 0 1 1.5 6.5 3.5 3.5 0 0 1-3.5 4.5 3 3 0 0 1-4 1.5V4a2 2 0 0 1 2.5 0Z"/></svg>',
     tool: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-2.4 2.6-2.6Z"/></svg>',
     refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.7-3L3 11M4 13a8 8 0 0 0 14.7 3L21 13"/><path d="M3 5v6h6M21 19v-6h-6"/></svg>',
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+    inbox: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16l1 10v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4Z"/><path d="M3 14h5l1.5 2h5L16 14h5"/></svg>',
+    paperclip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21 11.5-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.5 3.5 0 0 1 5 5l-9 9a1.8 1.8 0 0 1-2.5-2.5l8-8"/></svg>',
+    download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 19h16"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
+    retry: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+    arrowDown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m0 0 6-6m-6 6-6-6"/></svg>',
+    file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></svg>',
+
   };
 
   const state = {
@@ -40,7 +49,7 @@
     agents: [],
     sessions: [],
     maxParallel: 4,
-    version: '0.3.0',
+    version: '0.4.0',
     activeSessionId: null,
     activeSession: null,
     sessionLoading: false,
@@ -54,10 +63,20 @@
     theme: localStorage.getItem('a3s-theme') || 'dark',
     renderPending: false,
     stickBottom: false,
+    transcriptScrolledUp: false,
+    composerDraft: '',
+    composerAttachments: [],
+    composerSessionId: null,
+    attachmentSeq: 0,
+    paletteOpen: false,
+    paletteQuery: '',
+    paletteIndex: 0,
+    terminal: null,
   };
 
   const root = document.getElementById('root');
   const modalRoot = document.getElementById('modal-root');
+  const paletteRoot = document.getElementById('palette-root');
   const toastRoot = document.getElementById('toast-root');
 
   function applyTheme() {
@@ -68,8 +87,10 @@
     const path = (location.pathname || '/').replace(/\/+$/, '') || '/';
     if (path === '/swarm' || path === '/projects') return { name: 'projects' };
     if (path.startsWith('/projects/')) return { name: 'project', id: decodeURIComponent(path.slice('/projects/'.length)) };
+    if (path === '/inbox') return { name: 'inbox' };
     if (path === '/sessions') return { name: 'sessions' };
     if (path.startsWith('/sessions/')) return { name: 'session', id: decodeURIComponent(path.slice('/sessions/'.length)) };
+    if (path.startsWith('/terminal/')) return { name: 'terminal', id: decodeURIComponent(path.slice('/terminal/'.length)) };
     if (path === '/settings') return { name: 'settings' };
     return { name: 'dashboard' };
   }
@@ -85,6 +106,10 @@
 
   function escAttr(value) {
     return esc(value).replaceAll('\n', ' ');
+  }
+
+  function attrText(value) {
+    return esc(value).replaceAll('\n', '&#10;');
   }
 
   function inlineMd(text) {
@@ -264,6 +289,120 @@
     const agent = agentById(session.agentId);
     const project = agent ? projectById(agent.projectId) : null;
     return project ? project.name : 'Unassigned';
+  }
+
+  function formatBytes(value) {
+    const n = Number(value || 0);
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+
+  function inboxData() {
+    const failed = state.sessions.filter(s => s.status === 'error');
+    const agentErrors = state.agents.filter(a => a.status === 'error');
+    const queued = state.sessions.filter(s => s.status === 'queued');
+    const running = state.sessions.filter(s => s.status === 'running');
+    const attentionCount = failed.length + agentErrors.length;
+    return { failed, agentErrors, queued, running, attentionCount };
+  }
+
+  function messagePromptForId(session, messageId) {
+    if (!session) return '';
+    const events = session.events || [];
+    for (let i = events.length - 1; i >= 0; i--) {
+      const ev = events[i];
+      if (ev.type === 'user' && (!messageId || ev.messageId === messageId)) return ev.text || '';
+    }
+    const msg = (session.messages || []).find(m => !messageId || m.id === messageId);
+    return msg ? msg.prompt || '' : '';
+  }
+
+  function latestRetryPrompt(session) {
+    if (!session) return '';
+    const messages = session.messages || [];
+    const failed = [...messages].reverse().find(m => m.status === 'failed' || m.status === 'cancelled');
+    const msg = failed || [...messages].reverse()[0];
+    return msg ? (msg.prompt || '') : '';
+  }
+
+  function attachmentsHTML(attachments, sessionId, messageId) {
+    if (!attachments || !attachments.length) return '';
+    return `<div class="attachments-list">${attachments.map(a => `
+      <button type="button" class="attachment-chip" data-action="download-attachment"
+        data-session-id="${escAttr(sessionId || '')}"
+        data-message-id="${escAttr(messageId || '')}"
+        data-name="${escAttr(a.name || '')}"
+        title="Download ${escAttr(a.name || 'attachment')}">
+        ${ICONS.file}<span class="att-name">${esc(a.name || 'attachment')}</span>
+        <span class="att-size">${esc(formatBytes(a.size || 0))}</span>
+        ${ICONS.download}
+      </button>`).join('')}</div>`;
+  }
+
+  function composerAttachmentsHTML() {
+    if (!state.composerAttachments.length) return '';
+    return `<div class="composer-attachments" id="composer-attachments">
+      ${state.composerAttachments.map(a => `
+        <span class="attachment-chip pending" data-attachment-id="${escAttr(a.id)}">
+          ${ICONS.file}<span class="att-name">${esc(a.name)}</span>
+          <span class="att-size">${esc(formatBytes(a.size))}</span>
+          <button type="button" class="att-remove" data-action="remove-attachment" data-id="${escAttr(a.id)}" aria-label="Remove attachment" title="Remove attachment">${ICONS.x}</button>
+        </span>`).join('')}
+    </div>`;
+  }
+
+  function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const raw = String(reader.result || '');
+        const idx = raw.indexOf(',');
+        resolve(idx >= 0 ? raw.slice(idx + 1) : raw);
+      };
+      reader.onerror = () => reject(reader.error || new Error('Could not read file'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function addComposerFiles(fileList) {
+    const incoming = Array.from(fileList || []);
+    if (!incoming.length) return;
+    if (state.composerAttachments.length + incoming.length > 5) {
+      toast('At most 5 attachments are allowed per message', 'error');
+      return;
+    }
+    let added = 0;
+    for (const file of incoming) {
+      if (!file) continue;
+      if (file.size <= 0) { toast(`${file.name || 'Attachment'} is empty`, 'error'); continue; }
+      if (file.size > 4 * 1024 * 1024) { toast(`${file.name || 'Attachment'} exceeds the 4 MiB limit`, 'error'); continue; }
+      state.composerAttachments.push({
+        id: 'att_' + (++state.attachmentSeq),
+        name: file.name || `attachment-${state.attachmentSeq}`,
+        mimeType: file.type || 'application/octet-stream',
+        size: file.size,
+        file,
+      });
+      added++;
+    }
+    if (added) scheduleRender();
+  }
+
+  function terminalAgentState(agentId) {
+    if (!state.terminal || state.terminal.agentId !== agentId) {
+      const agent = agentById(agentId);
+      state.terminal = {
+        agentId,
+        id: 'term_' + String(agentId || 'agent').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80),
+        lines: [{ kind: 'meta', text: `Connected to ${agent?.name || 'agent'} sandbox · working directory /workspace` }],
+        running: false,
+        draft: '',
+        history: [],
+        historyIndex: -1,
+      };
+    }
+    return state.terminal;
   }
 
   function agentOptionsHTML(selectedId) {
@@ -603,6 +742,7 @@
         <div class="sidebar-scroll">
           <div class="nav-group-label">Workspace</div>
           ${navItem('dashboard', 'Dashboard', 'dashboard')}
+          ${navItem('inbox', 'Inbox', 'inbox', inboxData().attentionCount)}
           ${navItem('projects', 'Projects', 'project', state.projects.length)}
           ${navItem('sessions', 'Sessions', 'sessions', stats.sessionsActive || state.sessions.length)}
           ${navItem('settings', 'Settings', 'settings')}
@@ -640,8 +780,10 @@
     let subtitle = 'Run sessions with your project swarms in isolated OpenSandbox environments.';
     if (state.route.name === 'projects') { title = 'Projects'; subtitle = 'Group your swarm into projects. Every agent belongs to exactly one project.'; }
     if (state.route.name === 'project') { title = 'Project'; subtitle = 'Project swarm, agent sandboxes and their sessions.'; }
+    if (state.route.name === 'inbox') { title = 'Inbox'; subtitle = 'Failures, agent errors and work waiting for attention.'; }
     if (state.route.name === 'sessions') { title = 'Sessions'; subtitle = 'Persistent conversations with your agents.'; }
     if (state.route.name === 'session') { title = 'Session'; subtitle = 'Conversation transcript, live output and token usage.'; }
+    if (state.route.name === 'terminal') { title = 'Terminal'; subtitle = 'Live shell in the agent sandbox container.'; }
     if (state.route.name === 'settings') { title = 'Settings'; subtitle = 'Connection, runtime and API reference.'; }
     const newSessionDisabled = state.agents.length === 0 ? 'disabled' : '';
     return `
@@ -651,6 +793,7 @@
           <p>${esc(subtitle)}</p>
         </div>
         <div class="topbar-actions">
+          <button class="btn btn-outline btn-sm palette-trigger" data-action="open-palette" title="Search or run a command" aria-label="Search or run a command">${ICONS.search}<span>Search</span><kbd>⌘K</kbd></button>
           <button class="btn btn-outline btn-sm btn-icon" data-action="refresh" title="Refresh" aria-label="Refresh">${ICONS.refresh}</button>
           <button class="btn btn-primary" data-action="new-session" ${newSessionDisabled}>${ICONS.plus} New session</button>
         </div>
@@ -722,7 +865,7 @@
           ${running
             ? `<button class="btn btn-outline btn-sm" data-action="agent-stop" data-id="${escAttr(agent.id)}" ${busyStart ? 'disabled' : ''}>${busyStart ? '<span class="spinner"></span>' : ICONS.stop} Stop</button>`
             : `<button class="btn btn-outline btn-sm" data-action="agent-start" data-id="${escAttr(agent.id)}" ${busyStart ? 'disabled' : ''}>${busyStart ? '<span class="spinner"></span>' : ICONS.play} Start</button>`}
-          ${running ? `<button class="btn btn-outline btn-sm btn-icon" data-action="agent-shell" data-id="${escAttr(agent.id)}" title="Copy container shell command" aria-label="Copy container shell command">${ICONS.terminal}</button>` : ''}
+          ${running ? `<button class="btn btn-outline btn-sm btn-icon" data-action="agent-terminal" data-id="${escAttr(agent.id)}" title="Open terminal" aria-label="Open terminal">${ICONS.terminal}</button>` : ''}
           <span class="spacer"></span>
           <button class="btn btn-ghost btn-sm btn-icon" data-action="agent-edit" data-id="${escAttr(agent.id)}" title="Configure" aria-label="Configure">${ICONS.edit}</button>
           <button class="btn btn-danger-ghost btn-sm btn-icon" data-action="agent-delete" data-id="${escAttr(agent.id)}" title="Delete" aria-label="Delete">${ICONS.trash}</button>
@@ -777,7 +920,7 @@
           <span class="chip violet">${ICONS.swarm} OpenSandbox runtime</span>
           <span class="chip success"><span class="dot success"></span>${stats.agentsRunning} agent${stats.agentsRunning === 1 ? '' : 's'} online</span>
           <span class="chip">${stats.projectsTotal} project${stats.projectsTotal === 1 ? '' : 's'}</span>
-          <span class="chip">Agent config via API</span>
+          ${inboxData().attentionCount ? `<a class="chip danger-chip" data-link href="/inbox"><span class="dot danger"></span>${inboxData().attentionCount} need${inboxData().attentionCount === 1 ? 's' : ''} attention</a>` : '<span class="chip">Agent config via API</span>'}
         </div>
         <h2>Projects, swarms, many sessions.</h2>
         <p>Group your agents into projects. Every agent lives in one project, runs in its own OpenSandbox container, and keeps independent persistent sessions with live thoughts, tool calls and token usage.</p>
@@ -924,6 +1067,164 @@
       </section>`;
   }
 
+  function inboxHTML() {
+    const data = inboxData();
+    if (!data.failed.length && !data.agentErrors.length && !data.queued.length && !data.running.length) {
+      return `<div class="card"><div class="empty-state"><div class="icon">${ICONS.inbox}</div><h3>Inbox zero</h3><p>No failed sessions, agent errors, queued turns or running work.</p><a class="btn btn-outline btn-sm" data-link href="/sessions">View all sessions</a></div></div>`;
+    }
+    const failedRows = data.failed.map(session => {
+      const agent = agentById(session.agentId);
+      const agentName = session.agentName || agent?.name || 'Unknown';
+      return `<div class="inbox-item failed" data-session-id="${escAttr(session.id)}">
+        <span class="inbox-icon">${ICONS.alert}</span>
+        <div class="inbox-main">
+          <div class="inbox-title">${esc(session.title || 'Untitled session')}</div>
+          <div class="inbox-meta">
+            <span class="project-chip">${esc(projectNameForSession(session))}</span>
+            <span class="agent-mini">${agent ? avatarHtml(agent) : ''}<span>${esc(agentName)}</span></span>
+            <span>${esc(timeAgo(session.updatedAt || session.lastActiveAt))}</span>
+          </div>
+          <div class="inbox-error">${esc(session.lastError || 'Session failed')}</div>
+        </div>
+        <div class="inbox-actions">
+          <a class="btn btn-outline btn-sm" data-link href="/sessions/${encodeURIComponent(session.id)}">Open session</a>
+          <button class="btn btn-primary btn-sm" data-action="retry-session" data-id="${escAttr(session.id)}">${ICONS.retry} Retry</button>
+        </div>
+      </div>`;
+    }).join('');
+    const agentErrorRows = data.agentErrors.map(agent => {
+      const project = projectById(agent.projectId);
+      return `<div class="inbox-item failed" data-agent-id="${escAttr(agent.id)}">
+        <span class="inbox-icon">${ICONS.server}</span>
+        <div class="inbox-main">
+          <div class="inbox-title">${esc(agent.name)} sandbox error</div>
+          <div class="inbox-meta">
+            <span class="project-chip">${esc(project?.name || 'Unassigned')}</span>
+            <span>${esc(agent.role || 'Agent')}</span>
+            <span>${esc(timeAgo(agent.lastActiveAt))}</span>
+          </div>
+          <div class="inbox-error">${esc(agent.lastError || 'Agent sandbox failed')}</div>
+        </div>
+        <div class="inbox-actions">
+          <a class="btn btn-outline btn-sm" data-link href="/projects/${encodeURIComponent(agent.projectId || '')}">Open project</a>
+          <button class="btn btn-outline btn-sm" data-action="agent-edit" data-id="${escAttr(agent.id)}">${ICONS.edit} Edit agent</button>
+        </div>
+      </div>`;
+    }).join('');
+    const queueRows = data.queued.map(session => {
+      const agent = agentById(session.agentId);
+      return `<div class="inbox-item waiting" data-session-id="${escAttr(session.id)}">
+        <span class="inbox-icon waiting">${ICONS.sessions}</span>
+        <div class="inbox-main">
+          <div class="inbox-title">${esc(session.title || 'Untitled session')}</div>
+          <div class="inbox-meta">
+            <span class="project-chip">${esc(projectNameForSession(session))}</span>
+            <span class="agent-mini">${agent ? avatarHtml(agent) : ''}<span>${esc(session.agentName || agent?.name || 'Unknown')}</span></span>
+            <span>${esc(timeAgo(session.updatedAt || session.lastActiveAt))}</span>
+          </div>
+          <div class="inbox-note">Waiting in the queue for a free run slot.</div>
+        </div>
+        <div class="inbox-actions">
+          <a class="btn btn-outline btn-sm" data-link href="/sessions/${encodeURIComponent(session.id)}">Open session</a>
+        </div>
+      </div>`;
+    }).join('');
+    const runningRows = data.running.map(session => {
+      const agent = agentById(session.agentId);
+      return `<div class="inbox-item running" data-session-id="${escAttr(session.id)}">
+        <span class="inbox-icon running"><span class="spinner"></span></span>
+        <div class="inbox-main">
+          <div class="inbox-title">${esc(session.title || 'Untitled session')}</div>
+          <div class="inbox-meta">
+            <span class="project-chip">${esc(projectNameForSession(session))}</span>
+            <span class="agent-mini">${agent ? avatarHtml(agent) : ''}<span>${esc(session.agentName || agent?.name || 'Unknown')}</span></span>
+            <span>${esc(timeAgo(session.updatedAt || session.lastActiveAt))}</span>
+          </div>
+          <div class="inbox-note">Agent turn is running now.</div>
+        </div>
+        <div class="inbox-actions">
+          <a class="btn btn-outline btn-sm" data-link href="/sessions/${encodeURIComponent(session.id)}">Open session</a>
+        </div>
+      </div>`;
+    }).join('');
+    const section = (title, subtitle, rows) => rows ? `
+      <section class="project-section">
+        <div class="section-head"><div><h2>${title}</h2><p>${subtitle}</p></div></div>
+        <div class="inbox-list">${rows}</div>
+      </section>` : '';
+    return `
+      <div class="section-head">
+        <div><h2>Inbox</h2><p>What needs your attention across all projects: ${data.attentionCount} item${data.attentionCount === 1 ? '' : 's'} require action${data.queued.length ? `, ${data.queued.length} waiting in queue` : ''}${data.running.length ? `, ${data.running.length} running` : ''}.</p></div>
+        <span class="spacer"></span>
+        <button class="btn btn-outline btn-sm" data-action="refresh">${ICONS.refresh} Refresh</button>
+      </div>
+      ${section('Needs attention', 'Failed sessions and agent sandbox errors.', failedRows + agentErrorRows)}
+      ${section('Waiting in queue', 'Sessions with queued turns waiting for an agent.', queueRows)}
+      ${section('Running now', 'Active agent turns across projects.', runningRows)}`;
+  }
+
+  function terminalLineHTML(line) {
+    if (!line) return '';
+    if (line.kind === 'command') return `<div class="terminal-line command"><span class="t-prompt">$</span> ${esc(line.text || '')}</div>`;
+    if (line.kind === 'stderr') return `<span class="terminal-chunk stderr">${esc(line.text || '')}</span>`;
+    if (line.kind === 'error') return `<div class="terminal-line error">${esc(line.text || '')}</div>`;
+    if (line.kind === 'stdout') return `<span class="terminal-chunk stdout">${esc(line.text || '')}</span>`;
+    return `<div class="terminal-line meta">${esc(line.text || '')}</div>`;
+  }
+
+  function terminalLinesHTML(terminal) {
+    return (terminal.lines || []).map(terminalLineHTML).join('');
+  }
+
+  function terminalHTML() {
+    const agent = agentById(state.route.id);
+    if (!agent) {
+      return `<div class="card"><div class="empty-state"><div class="icon">${ICONS.terminal}</div><h3>Agent not found</h3><p>It may have been deleted.</p><a class="btn btn-outline btn-sm" data-link href="/projects">${ICONS.chevronLeft} All projects</a></div></div>`;
+    }
+    const project = projectById(agent.projectId);
+    const backHref = agent.projectId ? '/projects/' + encodeURIComponent(agent.projectId) : '/projects';
+    if (agent.status !== 'running' || !agent.sandboxId) {
+      return `
+        <div style="margin-bottom:12px"><a class="btn btn-ghost btn-sm" data-link href="${backHref}" style="padding-left:0">${ICONS.chevronLeft} Back to project</a></div>
+        <div class="card"><div class="empty-state">
+          <div class="icon">${ICONS.terminal}</div>
+          <h3>${esc(agent.name)} is not running</h3>
+          <p>Start the agent sandbox before opening its live terminal.</p>
+          <button class="btn btn-primary btn-sm" data-action="agent-start" data-id="${escAttr(agent.id)}">${ICONS.play} Start agent</button>
+        </div></div>`;
+    }
+    const terminal = terminalAgentState(agent.id);
+    const running = terminal.running;
+    return `
+      <div style="margin-bottom:12px"><a class="btn btn-ghost btn-sm" data-link href="${backHref}" style="padding-left:0">${ICONS.chevronLeft} Back to ${esc(project?.name || 'project')}</a></div>
+      <div class="project-detail-head">
+        <div class="project-detail-title">
+          <span class="avatar avatar-${avatarIndex(agent.id)}">${esc(initials(agent.name))}</span>
+          <div>
+            <h2>${esc(agent.name)} terminal</h2>
+            <p>${esc(agent.role || 'Agent')} · ${esc(project?.name || 'Unassigned')} · sandbox <span class="mono">${esc(agent.sandboxId)}</span></p>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn btn-outline btn-sm" data-action="agent-shell" data-id="${escAttr(agent.id)}">${ICONS.terminal} Copy docker exec</button>
+          <button class="btn btn-ghost btn-sm" data-action="terminal-clear">${ICONS.trash} Clear</button>
+        </div>
+      </div>
+      <section class="card terminal-card">
+        <div class="terminal-bar">
+          <span class="terminal-dots"><span class="dot danger"></span><span class="dot pending"></span><span class="dot success"></span></span>
+          <span class="terminal-title">${esc(agent.name)} · /workspace</span>
+          <span class="terminal-status ${running ? 'running' : ''}" id="terminal-run-state">${running ? '<span class="spinner"></span>running' : 'idle'}</span>
+        </div>
+        <div class="terminal-screen" id="terminal-screen"><div class="terminal-output" id="terminal-output">${terminalLinesHTML(terminal)}</div></div>
+        <form id="terminal-form" class="terminal-composer" data-agent-id="${escAttr(agent.id)}" data-terminal-id="${escAttr(terminal.id)}">
+          <span class="terminal-prompt">$</span>
+          <input id="terminal-input" class="terminal-input" name="command" value="${escAttr(terminal.draft || '')}" placeholder="${running ? 'Command running…' : 'Type a shell command and press Enter…'}" autocomplete="off" autocapitalize="off" spellcheck="false" ${running ? 'disabled' : ''} />
+          <button type="submit" class="btn btn-primary btn-sm" ${running ? 'disabled' : ''}>${running ? '<span class="spinner"></span>Running' : 'Run'}</button>
+        </form>
+      </section>`;
+  }
+
   function sessionsHTML() {
     const filters = [
       ['all', 'All'], ['running', 'Running'], ['queued', 'Queued'], ['idle', 'Idle'], ['error', 'Error'],
@@ -994,39 +1295,77 @@
 
   function renderToolCard(item) {
     const failed = !!item.isError;
+    const argsText = prettyArgs(item.args);
+    const resultText = item.result === undefined || item.result === null ? '' : String(item.result);
+    const running = item.result === undefined && item.args !== undefined && !failed;
     const dur = item.durationMs !== undefined && item.durationMs !== null ? `${item.durationMs}ms` : '';
+    const preview = argsText ? argsText.split(/\r?\n/)[0].slice(0, 120) : '';
     return `
-      <div class="tool-card ${failed ? 'error' : ''}">
-        <div class="tool-card-head">
-          <span class="tool-icon">${ICONS.tool}</span>
+      <details class="tool-card ${failed ? 'error' : ''} ${running ? 'running' : ''}" ${failed ? 'open' : ''}>
+        <summary class="tool-card-head">
+          <span class="tool-icon">${running ? '<span class="spinner"></span>' : ICONS.tool}</span>
           <span class="tool-name">${esc(item.toolName || 'tool')}</span>
-          ${failed ? '<span class="chip" style="color:#fca5a5;border-color:rgba(239,68,68,.3)">error</span>' : ''}
-          <span class="duration">${esc(dur)}</span>
-        </div>
+          <span class="tool-args-preview">${esc(preview)}</span>
+          ${failed ? '<span class="chip tool-error-chip">error</span>' : ''}
+          <span class="duration">${esc(dur || (running ? 'running' : ''))}</span>
+        </summary>
         <div class="tool-card-body">
-          ${item.args !== undefined && item.args !== null ? `<div><div class="tool-section-label">Input</div><pre class="tool-code">${esc(prettyArgs(item.args))}</pre></div>` : ''}
-          ${item.result !== undefined && item.result !== null && item.result !== '' ? `<div><div class="tool-section-label">${failed ? 'Error' : 'Output'}</div><pre class="tool-code">${esc(item.result)}</pre></div>` : ''}
+          ${argsText ? `<div class="tool-section">
+            <div class="tool-section-head"><div class="tool-section-label">Input</div><button type="button" class="copy-btn" data-action="copy-text" data-copy="${attrText(argsText)}" title="Copy tool input" aria-label="Copy tool input">${ICONS.copy} Copy</button></div>
+            <pre class="tool-code">${esc(argsText)}</pre>
+          </div>` : ''}
+          ${resultText !== '' ? `<div class="tool-section">
+            <div class="tool-section-head"><div class="tool-section-label">${failed ? 'Error' : 'Output'}</div><button type="button" class="copy-btn" data-action="copy-text" data-copy="${attrText(resultText)}" title="Copy tool output" aria-label="Copy tool output">${ICONS.copy} Copy</button></div>
+            <pre class="tool-code">${esc(resultText)}</pre>
+          </div>` : running ? '<div class="tool-running">Waiting for result…</div>' : ''}
         </div>
-      </div>`;
+      </details>`;
   }
 
   function renderTimeline(session, agent) {
     const items = timelineItems(session.events || []);
     const parts = [];
     const agentLabel = agent?.name || session.agentName || 'Agent';
+    let logBatch = [];
+    const flushLogs = () => {
+      if (!logBatch.length) return;
+      parts.push(`<details class="log-block">
+        <summary>${ICONS.terminal} Logs <span class="count">${logBatch.length}</span></summary>
+        <div class="log-lines">${logBatch.map(l => `<div class="log-line">${esc(l.text || '')}</div>`).join('')}</div>
+      </details>`);
+      logBatch = [];
+    };
     for (const item of items) {
+      if (item.type === 'log') {
+        logBatch.push(item);
+        continue;
+      }
+      flushLogs();
       if (item.type === 'user') {
         parts.push(`
           <div class="prompt-bubble">
-            <div class="bubble-label">${ICONS.message} You · ${esc(formatDate(item.timestamp))}</div>
+            <div class="bubble-head">
+              <div class="bubble-label">${ICONS.message} You · ${esc(formatDate(item.timestamp))}</div>
+              <div class="bubble-actions">
+                <button type="button" class="icon-action" data-action="copy-text" data-copy="${attrText(item.text || '')}" title="Copy prompt" aria-label="Copy prompt">${ICONS.copy}</button>
+                ${item.messageId ? `<button type="button" class="icon-action" data-action="edit-message" data-message-id="${escAttr(item.messageId)}" title="Edit in composer" aria-label="Edit message">${ICONS.edit}</button>
+                <button type="button" class="icon-action" data-action="retry-message" data-message-id="${escAttr(item.messageId)}" title="Retry message" aria-label="Retry message">${ICONS.retry}</button>` : ''}
+              </div>
+            </div>
             <div class="bubble-text">${esc(item.text || '')}</div>
+            ${attachmentsHTML(item.attachments, session.id, item.messageId)}
           </div>`);
       } else if (item.type === 'tool') {
         parts.push(renderToolCard(item));
       } else if (item.type === 'assistant') {
         parts.push(`
           <div class="assistant-bubble">
-            <div class="bubble-label">${avatarHtml(agent || { name: agentLabel, id: session.agentId })} ${esc(agentLabel)}</div>
+            <div class="bubble-head">
+              <div class="bubble-label">${avatarHtml(agent || { name: agentLabel, id: session.agentId })} ${esc(agentLabel)}</div>
+              <div class="bubble-actions">
+                <button type="button" class="icon-action" data-action="copy-text" data-copy="${attrText(item.text || '')}" title="Copy response" aria-label="Copy response">${ICONS.copy}</button>
+              </div>
+            </div>
             <div class="bubble-text markdown">${mdToHtml(item.text || '')}</div>
           </div>`);
       } else if (item.type === 'thinking') {
@@ -1038,14 +1377,13 @@
           </details>`);
       } else if (item.type === 'status') {
         parts.push(`<div class="status-line">${esc(item.text)}</div>`);
-      } else if (item.type === 'log') {
-        parts.push(`<div class="log-line">${esc(item.text)}</div>`);
       } else if (item.type === 'error') {
         parts.push(`<div class="error-card">${esc(item.text || 'Agent error')}</div>`);
       } else if (item.type === 'complete') {
         parts.push(`<div class="status-line">${ICONS.check} ${esc(item.text || 'Turn completed')}</div>`);
       }
     }
+    flushLogs();
     const live = state.live[session.id] || {};
     if (session.status === 'running') {
       if (live.text) {
@@ -1105,11 +1443,20 @@
       </div>
       <div class="session-layout">
         <div class="session-conversation">
-          <section class="card transcript" id="transcript">
-            ${renderTimeline(session, agent)}
-          </section>
-          <form id="composer-form" class="card composer" data-session-id="${escAttr(session.id)}">
-            <textarea class="textarea" name="message" rows="3" placeholder="Message ${escAttr(agent?.name || session.agentName || 'agent')}…" required></textarea>
+          <div class="transcript-wrap">
+            <section class="card transcript" id="transcript">
+              ${renderTimeline(session, agent)}
+            </section>
+            <button type="button" class="btn btn-primary btn-sm jump-latest" id="jump-latest" data-action="jump-latest" hidden>${ICONS.arrowDown} Jump to latest</button>
+          </div>
+          <form id="composer-form" class="card composer ${state.composerDragging ? 'dragging' : ''}" data-session-id="${escAttr(session.id)}">
+            <input type="file" id="composer-file-input" multiple hidden />
+            ${composerAttachmentsHTML()}
+            <textarea class="textarea" name="message" rows="3" placeholder="Message ${escAttr(agent?.name || session.agentName || 'agent')}…">${esc(state.composerDraft || '')}</textarea>
+            <div class="composer-toolbar">
+              <button type="button" class="btn btn-ghost btn-sm" data-action="attach-files">${ICONS.paperclip} Attach</button>
+              <span class="hint">Drop or paste files to attach (max 5, 4 MiB each)</span>
+            </div>
             <div class="composer-actions">
               <span class="hint">${active ? 'Send queues a follow-up; Steer interrupts the current turn.' : 'Messages stay in this session and keep its conversation context.'}</span>
               <span class="spacer"></span>
@@ -1238,13 +1585,161 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
       </div>`;
   }
 
+  function paletteItems() {
+    const q = String(state.paletteQuery || '').trim().toLowerCase();
+    const matches = (...values) => !q || values.some(v => String(v || '').toLowerCase().includes(q));
+    const items = [];
+    const actions = [
+      { label: 'New session', hint: 'Start a conversation with an agent', action: 'new-session' },
+      { label: 'New project', hint: 'Create a project swarm', action: 'new-project' },
+      { label: 'New agent', hint: 'Add an agent to a project', action: 'new-agent' },
+      { label: 'Open Inbox', hint: 'Failures, waiting and running work', path: '/inbox' },
+      { label: 'Open Dashboard', hint: 'Workspace overview', path: '/' },
+      { label: 'Open Projects', hint: 'All project swarms', path: '/projects' },
+      { label: 'Open Sessions', hint: 'All persistent sessions', path: '/sessions' },
+      { label: 'Open Settings', hint: 'Connection and API reference', path: '/settings' },
+    ];
+    for (const a of actions) {
+      if (matches(a.label, a.hint)) {
+        items.push({
+          kind: 'Command', label: a.label, sub: a.hint,
+          run: () => {
+            if (a.path) navigate(a.path);
+            else handleAction(a.action, { dataset: {} });
+          },
+        });
+      }
+    }
+    for (const project of state.projects) {
+      if (!matches(project.name, project.description, project.id)) continue;
+      const count = projectAgents(project.id).length;
+      items.push({
+        kind: 'Project', label: project.name,
+        sub: `${count} agent${count === 1 ? '' : 's'} · ${project.description || project.id}`,
+        run: () => navigate('/projects/' + encodeURIComponent(project.id)),
+      });
+    }
+    for (const agent of state.agents) {
+      const project = projectById(agent.projectId);
+      if (!matches(agent.name, agent.role, agent.description, project?.name)) continue;
+      items.push({
+        kind: 'Agent', label: agent.name,
+        sub: `${agent.role || 'Agent'} · ${project?.name || 'Unassigned'} · ${agent.status}`,
+        run: () => navigate(agent.projectId ? '/projects/' + encodeURIComponent(agent.projectId) : '/projects'),
+      });
+    }
+    const sessionItems = state.sessions.slice().sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
+    let sessionCount = 0;
+    for (const session of sessionItems) {
+      const projectName = projectNameForSession(session);
+      const agentName = session.agentName || agentById(session.agentId)?.name || 'Unknown';
+      if (!matches(session.title, session.id, agentName, projectName)) continue;
+      if (!q && sessionCount >= 8) continue;
+      sessionCount++;
+      items.push({
+        kind: 'Session', label: session.title || 'Untitled session',
+        sub: `${agentName} · ${projectName} · ${session.status} · ${session.id}`,
+        run: () => navigate('/sessions/' + encodeURIComponent(session.id)),
+      });
+    }
+    return items;
+  }
+
+  function paletteResultsHTML(items) {
+    if (!items.length) {
+      return `<div class="palette-empty">No projects, agents, sessions or commands match “${esc(state.paletteQuery)}”.</div>`;
+    }
+    return items.map((item, idx) => `
+      <button type="button" class="palette-item ${idx === state.paletteIndex ? 'active' : ''}" data-palette-index="${idx}">
+        <span class="palette-kind">${esc(item.kind)}</span>
+        <span class="palette-label">${esc(item.label)}</span>
+        <span class="palette-sub">${esc(item.sub || '')}</span>
+      </button>`).join('');
+  }
+
+  function updatePaletteResults(items) {
+    state.paletteIndex = Math.max(0, Math.min(state.paletteIndex, Math.max(0, items.length - 1)));
+    const list = paletteRoot.querySelector('#palette-results');
+    if (list) list.innerHTML = paletteResultsHTML(items);
+  }
+
+  function renderPalette(focusInput = false) {
+    if (!state.paletteOpen) {
+      paletteRoot.innerHTML = '';
+      return;
+    }
+    const items = paletteItems();
+    state.paletteIndex = Math.max(0, Math.min(state.paletteIndex, Math.max(0, items.length - 1)));
+    paletteRoot.innerHTML = `
+      <div class="palette-backdrop" data-palette-backdrop>
+        <div class="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+          <div class="palette-search">
+            ${ICONS.search}
+            <input id="palette-input" class="palette-input" value="${escAttr(state.paletteQuery)}" placeholder="Search projects, agents, sessions or run a command…" autocomplete="off" spellcheck="false" />
+            <kbd>esc</kbd>
+          </div>
+          <div class="palette-results" id="palette-results">${paletteResultsHTML(items)}</div>
+          <div class="palette-footer">
+            <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
+            <span><kbd>↵</kbd> open</span>
+            <span><kbd>esc</kbd> close</span>
+          </div>
+        </div>
+      </div>`;
+    if (focusInput) {
+      const input = paletteRoot.querySelector('#palette-input');
+      if (input) setTimeout(() => { input.focus(); input.select(); }, 20);
+    }
+  }
+
+  function openPalette() {
+    state.paletteOpen = true;
+    state.paletteQuery = '';
+    state.paletteIndex = 0;
+    renderPalette(true);
+  }
+
+  function closePalette() {
+    if (!state.paletteOpen) return;
+    state.paletteOpen = false;
+    state.paletteQuery = '';
+    state.paletteIndex = 0;
+    paletteRoot.innerHTML = '';
+  }
+
+  function runPaletteItem(index) {
+    const items = paletteItems();
+    const item = items[index];
+    if (!item) return;
+    closePalette();
+    item.run();
+  }
+
+  function updateTranscriptScrollUI() {
+    const transcript = document.getElementById('transcript');
+    if (!transcript) return;
+    const distance = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight;
+    const atBottom = distance < 80;
+    state.transcriptScrolledUp = !atBottom;
+    const btn = document.getElementById('jump-latest');
+    if (btn) btn.hidden = atBottom;
+  }
+
   function render() {
     applyTheme();
     if (!state.authed) { renderLogin(); return; }
+    const previousTranscript = document.getElementById('transcript');
+    const previousScrollTop = previousTranscript ? previousTranscript.scrollTop : 0;
+    const composerInput = document.querySelector('#composer-form textarea[name="message"]');
+    if (composerInput && state.route.name === 'session') state.composerDraft = composerInput.value;
+    const terminalInput = document.getElementById('terminal-input');
+    if (terminalInput && state.route.name === 'terminal' && state.terminal) state.terminal.draft = terminalInput.value;
     const pageHtml = state.route.name === 'projects' ? projectsHTML()
       : state.route.name === 'project' ? projectDetailHTML()
+      : state.route.name === 'inbox' ? inboxHTML()
       : state.route.name === 'sessions' ? sessionsHTML()
       : state.route.name === 'session' ? sessionDetailHTML()
+      : state.route.name === 'terminal' ? terminalHTML()
       : state.route.name === 'settings' ? settingsHTML()
       : dashboardHTML();
     root.innerHTML = `
@@ -1255,10 +1750,26 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
           <div class="main-scroll"><div class="page">${pageHtml}</div></div>
         </div>
       </div>`;
-    if (state.route.name === 'session' && state.stickBottom) {
+    if (state.route.name === 'session' && state.activeSession) {
       const transcript = document.getElementById('transcript');
-      if (transcript) transcript.scrollTop = transcript.scrollHeight;
+      if (transcript) {
+        if (state.transcriptScrolledUp && !state.stickBottom) {
+          transcript.scrollTop = Math.min(previousScrollTop, transcript.scrollHeight);
+        } else {
+          transcript.scrollTop = transcript.scrollHeight;
+        }
+      }
+      const newComposer = document.querySelector('#composer-form textarea[name="message"]');
+      if (newComposer) newComposer.value = state.composerDraft || '';
       state.stickBottom = false;
+      state.transcriptScrolledUp = false;
+      updateTranscriptScrollUI();
+    }
+    if (state.route.name === 'terminal') {
+      const screen = document.getElementById('terminal-screen');
+      if (screen) screen.scrollTop = screen.scrollHeight;
+      const input = document.getElementById('terminal-input');
+      if (input && !input.disabled) setTimeout(() => input.focus(), 20);
     }
   }
 
@@ -1277,7 +1788,7 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
       api('/api/v1/overview'),
       api('/api/v1/sessions'),
     ]);
-    state.version = overview.version || '0.3.0';
+    state.version = overview.version || '0.4.0';
     state.projects = overview.projects || [];
     state.agents = overview.agents || [];
     state.sessions = sessionsRes.items || [];
@@ -1288,8 +1799,14 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
   }
 
   async function loadSessionDetail(id, silent = false) {
+    if (state.composerSessionId !== id) {
+      state.composerSessionId = id;
+      state.composerDraft = '';
+      state.composerAttachments = [];
+    }
     state.activeSessionId = id;
     if (!silent) {
+      state.transcriptScrolledUp = false;
       state.sessionLoading = true;
       state.sessionError = '';
       state.activeSession = null;
@@ -1302,6 +1819,7 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
       state.sessionLoading = false;
       state.sessionError = '';
       if (!state.live[id]) state.live[id] = { text: '', thinking: '' };
+      state.transcriptScrolledUp = false;
       scheduleRender(true);
     } catch (err) {
       if (state.activeSessionId !== id) return;
@@ -1324,6 +1842,11 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
     } else {
       state.activeSessionId = null;
       state.activeSession = null;
+      if (state.route.name !== 'session') {
+        state.composerSessionId = null;
+        state.composerDraft = '';
+        state.composerAttachments = [];
+      }
       if (!silent) scheduleRender();
     }
   }
@@ -1472,6 +1995,37 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
       } else {
         scheduleRender();
       }
+      return;
+    }
+    if (msg.type === 'terminal.output') {
+      const p = payload || {};
+      const term = state.terminal;
+      if (!term || term.agentId !== p.agentId || term.id !== p.terminalId) return;
+      const line = { kind: p.stream === 'stderr' ? 'stderr' : 'stdout', text: p.text || '' };
+      term.lines.push(line);
+      if (state.route.name === 'terminal') {
+        const out = document.getElementById('terminal-output');
+        if (out) {
+          out.insertAdjacentHTML('beforeend', terminalLineHTML(line));
+          const screen = document.getElementById('terminal-screen');
+          if (screen) screen.scrollTop = screen.scrollHeight;
+        }
+      }
+      return;
+    }
+    if (msg.type === 'terminal.completed') {
+      const p = payload || {};
+      const term = state.terminal;
+      if (!term || term.agentId !== p.agentId || term.id !== p.terminalId) return;
+      term.running = false;
+      if (p.error) {
+        term.lines.push({ kind: 'error', text: p.error });
+      } else {
+        const code = typeof p.exitCode === 'number' ? p.exitCode : 0;
+        term.lines.push({ kind: 'meta', text: `Process exited with code ${code}` });
+      }
+      if (state.route.name === 'terminal') scheduleRender();
+      return;
     }
   }
 
@@ -1665,22 +2219,76 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
     }
   }
 
+  async function sendSessionMessage(sessionId, message, mode = 'auto', attachments = []) {
+    const payload = { message, mode: mode || 'auto' };
+    if (attachments.length) payload.attachments = attachments;
+    const updated = await api('/api/v1/sessions/' + encodeURIComponent(sessionId) + '/messages', {
+      method: 'POST',
+      body: payload,
+    });
+    if (state.activeSessionId === sessionId) state.activeSession = updated;
+    state.live[sessionId] = { text: '', thinking: '' };
+    upsertSessionSummary(sessionSummary(updated));
+    return updated;
+  }
+
   async function handleComposerSubmit(form, mode) {
     const fd = new FormData(form);
     const sessionId = form.dataset.sessionId;
     const message = String(fd.get('message') || '').trim();
     if (!message) { toast('Write a message', 'error'); return; }
+    const pending = state.composerAttachments.slice();
     try {
-      const updated = await api('/api/v1/sessions/' + encodeURIComponent(sessionId) + '/messages', {
-        method: 'POST',
-        body: { message, mode: mode || 'auto' },
-      });
-      state.activeSession = updated;
-      state.live[sessionId] = { text: '', thinking: '' };
-      upsertSessionSummary(sessionSummary(updated));
-      toast(mode === 'steer' ? 'Steering message queued' : 'Message sent', 'success');
+      const attachments = [];
+      for (const att of pending) {
+        attachments.push({
+          name: att.name,
+          mimeType: att.mimeType,
+          dataBase64: await fileToBase64(att.file),
+        });
+      }
+      await sendSessionMessage(sessionId, message, mode || 'auto', attachments);
+      state.composerDraft = '';
+      state.composerAttachments = [];
+      const ta = form.querySelector('textarea[name="message"]');
+      if (ta) ta.value = '';
+      state.transcriptScrolledUp = false;
+      toast(mode === 'steer' ? 'Steering message queued' : (attachments.length ? 'Message sent with attachments' : 'Message sent'), 'success');
       scheduleRender(true);
     } catch (err) {
+      if (err.status === 401) { handleAuthLost(); return; }
+      toast(err.message, 'error');
+    }
+  }
+
+  async function handleTerminalSubmit(form) {
+    const term = state.terminal;
+    if (!term) return;
+    if (term.running) { toast('Wait for the current command to finish', 'error'); return; }
+    const input = form.querySelector('input[name="command"]');
+    const command = String(input?.value || term.draft || '').trim();
+    if (!command) { toast('Type a command', 'error'); return; }
+    term.lines.push({ kind: 'command', text: command });
+    term.history.push(command);
+    term.historyIndex = term.history.length;
+    term.draft = '';
+    if (input) input.value = '';
+    term.running = true;
+    if (state.route.name === 'terminal') {
+      const out = document.getElementById('terminal-output');
+      if (out) out.insertAdjacentHTML('beforeend', terminalLineHTML({ kind: 'command', text: command }));
+    }
+    scheduleRender();
+    try {
+      await api('/api/v1/agents/' + encodeURIComponent(term.agentId) + '/terminal/exec', {
+        method: 'POST',
+        body: { terminalId: term.id, command },
+      });
+    } catch (err) {
+      if (err.status === 401) { handleAuthLost(); return; }
+      term.running = false;
+      term.lines.push({ kind: 'error', text: err.message });
+      if (state.route.name === 'terminal') scheduleRender();
       toast(err.message, 'error');
     }
   }
@@ -1722,6 +2330,12 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
         }).catch(err => toast(err.message, 'error'));
         return;
       }
+      case 'open-palette':
+        openPalette();
+        return;
+      case 'agent-terminal':
+        navigate('/terminal/' + encodeURIComponent(el.dataset.id));
+        return;
       case 'agent-shell':
         withBusy('shell:' + el.dataset.id, async () => {
           const info = await api('/api/v1/agents/' + encodeURIComponent(el.dataset.id) + '/shell');
@@ -1732,6 +2346,96 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
             window.prompt('Container shell command', info.command);
           }
         }).catch(err => toast(err.message, 'error'));
+        return;
+      case 'copy-text': {
+        const text = el.dataset.copy || '';
+        if (navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(text)
+            .then(() => toast('Copied', 'success'))
+            .catch(() => { window.prompt('Copy text', text); });
+        } else {
+          window.prompt('Copy text', text);
+        }
+        return;
+      }
+      case 'edit-message': {
+        const prompt = messagePromptForId(state.activeSession, el.dataset.messageId || '');
+        state.composerDraft = prompt;
+        const ta = document.querySelector('#composer-form textarea[name="message"]');
+        if (ta) { ta.value = prompt; ta.focus(); ta.setSelectionRange(prompt.length, prompt.length); ta.scrollIntoView({ block: 'nearest' }); }
+        return;
+      }
+      case 'retry-message': {
+        const messageId = el.dataset.messageId || '';
+        const prompt = messagePromptForId(state.activeSession, messageId);
+        if (!prompt) { toast('No user message to retry', 'error'); return; }
+        const sessionId = state.activeSessionId;
+        withBusy('retry-message:' + messageId, async () => {
+          await sendSessionMessage(sessionId, prompt, 'auto');
+          state.transcriptScrolledUp = false;
+          toast('Retry queued', 'success');
+          scheduleRender(true);
+        }).catch(err => toast(err.message, 'error'));
+        return;
+      }
+      case 'retry-session': {
+        const sessionId = el.dataset.id;
+        const session = sessionById(sessionId);
+        withBusy('retry-session:' + sessionId, async () => {
+          const detail = await api('/api/v1/sessions/' + encodeURIComponent(sessionId));
+          const prompt = latestRetryPrompt(detail);
+          if (!prompt) throw new Error('No message to retry');
+          await sendSessionMessage(sessionId, prompt, 'auto');
+          toast(`Retry queued for ${session?.title || 'session'}`, 'success');
+          navigate('/sessions/' + encodeURIComponent(sessionId));
+        }).catch(err => toast(err.message, 'error'));
+        return;
+      }
+      case 'jump-latest':
+        state.transcriptScrolledUp = false;
+        state.stickBottom = true;
+        scheduleRender(true);
+        return;
+      case 'attach-files': {
+        const input = document.getElementById('composer-file-input');
+        if (input) input.click();
+        return;
+      }
+      case 'remove-attachment':
+        state.composerAttachments = state.composerAttachments.filter(a => a.id !== el.dataset.id);
+        scheduleRender();
+        return;
+      case 'download-attachment': {
+        const { sessionId, messageId, name } = el.dataset;
+        if (!sessionId || !messageId || !name) return;
+        withBusy('attachment:' + name, async () => {
+          const res = await fetch(`/api/v1/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(messageId)}/${encodeURIComponent(name)}`, {
+            headers: state.key ? { 'X-API-Key': state.key } : {},
+          });
+          if (res.status === 401) { handleAuthLost(); return; }
+          if (!res.ok) {
+            let message = `Download failed (${res.status})`;
+            try { const j = await res.json(); if (j?.message) message = j.message; } catch (_) {}
+            throw new Error(message);
+          }
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = name;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          toast(`Downloaded ${name}`, 'success');
+        }).catch(err => toast(err.message, 'error'));
+        return;
+      }
+      case 'terminal-clear':
+        if (state.terminal) {
+          state.terminal.lines = [{ kind: 'meta', text: `Cleared · ${agentById(state.terminal.agentId)?.name || 'agent'} sandbox · /workspace` }];
+          if (state.route.name === 'terminal') scheduleRender();
+        }
         return;
       case 'agent-edit':
         openModal({ type: 'agent', agentId: el.dataset.id });
@@ -1752,6 +2456,7 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
         localStorage.removeItem('a3s-api-key');
         if (state.sse) { state.sse.close(); state.sse = null; }
         closeModal();
+        closePalette();
         render();
         return;
       case 'refresh':
@@ -1862,6 +2567,8 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
       handleProjectSubmit(form);
     } else if (form.id === 'composer-form') {
       handleComposerSubmit(form, evt.submitter?.dataset.mode || 'auto');
+    } else if (form.id === 'terminal-form') {
+      handleTerminalSubmit(form);
     }
   });
 
@@ -1886,8 +2593,138 @@ curl -N '${origin}/api/v1/events?api_key=$ORCHESTRATOR_API_KEY'`;
     else if (form.id === 'project-form') handleProjectSubmit(form);
   });
 
+  root.addEventListener('change', (evt) => {
+    const target = evt.target;
+    if (target instanceof HTMLInputElement && target.id === 'composer-file-input') {
+      addComposerFiles(target.files);
+      target.value = '';
+    }
+  });
+
+  root.addEventListener('input', (evt) => {
+    const target = evt.target;
+    if (!(target instanceof HTMLElement)) return;
+    if (target.id === 'terminal-input' && state.terminal) {
+      state.terminal.draft = target.value || '';
+    } else if (target instanceof HTMLTextAreaElement && target.closest('#composer-form')) {
+      state.composerDraft = target.value || '';
+    }
+  });
+
+  root.addEventListener('keydown', (evt) => {
+    if (!(evt.target instanceof HTMLElement)) return;
+    if (evt.target.id === 'terminal-input' && state.terminal && !state.terminal.running) {
+      if (evt.key === 'ArrowUp') {
+        evt.preventDefault();
+        const h = state.terminal.history || [];
+        if (!h.length) return;
+        state.terminal.historyIndex = Math.max(0, (state.terminal.historyIndex < 0 ? h.length : state.terminal.historyIndex) - 1);
+        state.terminal.draft = h[state.terminal.historyIndex] || '';
+        evt.target.value = state.terminal.draft;
+        return;
+      }
+      if (evt.key === 'ArrowDown') {
+        evt.preventDefault();
+        const h = state.terminal.history || [];
+        if (!h.length) return;
+        state.terminal.historyIndex = Math.min(h.length, (state.terminal.historyIndex < 0 ? -1 : state.terminal.historyIndex) + 1);
+        state.terminal.draft = state.terminal.historyIndex >= h.length ? '' : (h[state.terminal.historyIndex] || '');
+        evt.target.value = state.terminal.draft;
+        return;
+      }
+    }
+    if (evt.target instanceof HTMLTextAreaElement && evt.target.closest('#composer-form') && evt.key === 'Enter' && (evt.metaKey || evt.ctrlKey)) {
+      evt.preventDefault();
+      const form = evt.target.closest('#composer-form');
+      form?.requestSubmit();
+    }
+  });
+
+  root.addEventListener('scroll', (evt) => {
+    if (evt.target instanceof HTMLElement && evt.target.id === 'transcript') updateTranscriptScrollUI();
+  }, true);
+
+  root.addEventListener('dragover', (evt) => {
+    const form = evt.target instanceof HTMLElement ? evt.target.closest('#composer-form') : null;
+    if (!form) return;
+    evt.preventDefault();
+    form.classList.add('dragging');
+  });
+  root.addEventListener('dragleave', (evt) => {
+    const form = evt.target instanceof HTMLElement ? evt.target.closest('#composer-form') : null;
+    if (!form) return;
+    if (evt.relatedTarget instanceof Node && form.contains(evt.relatedTarget)) return;
+    form.classList.remove('dragging');
+  });
+  root.addEventListener('drop', (evt) => {
+    const form = evt.target instanceof HTMLElement ? evt.target.closest('#composer-form') : null;
+    if (!form) return;
+    evt.preventDefault();
+    form.classList.remove('dragging');
+    if (evt.dataTransfer?.files?.length) addComposerFiles(evt.dataTransfer.files);
+  });
+  root.addEventListener('paste', (evt) => {
+    const form = evt.target instanceof HTMLElement ? evt.target.closest('#composer-form') : null;
+    if (!form) return;
+    const files = evt.clipboardData?.files;
+    if (files && files.length) {
+      evt.preventDefault();
+      addComposerFiles(files);
+    }
+  });
+
+  paletteRoot.addEventListener('click', (evt) => {
+    if (!(evt.target instanceof Element)) return;
+    if (evt.target.matches('[data-palette-backdrop]')) {
+      closePalette();
+      return;
+    }
+    const item = evt.target.closest('[data-palette-index]');
+    if (item) {
+      runPaletteItem(Number(item.dataset.paletteIndex));
+    }
+  });
+  paletteRoot.addEventListener('input', (evt) => {
+    if (!(evt.target instanceof HTMLInputElement) || evt.target.id !== 'palette-input') return;
+    state.paletteQuery = evt.target.value || '';
+    state.paletteIndex = 0;
+    updatePaletteResults(paletteItems());
+  });
+  paletteRoot.addEventListener('keydown', (evt) => {
+    if (!state.paletteOpen) return;
+    const items = paletteItems();
+    if (evt.key === 'Escape') {
+      evt.preventDefault();
+      closePalette();
+      return;
+    }
+    if (evt.key === 'ArrowDown') {
+      evt.preventDefault();
+      state.paletteIndex = Math.min(items.length - 1, state.paletteIndex + 1);
+      updatePaletteResults(items);
+      return;
+    }
+    if (evt.key === 'ArrowUp') {
+      evt.preventDefault();
+      state.paletteIndex = Math.max(0, state.paletteIndex - 1);
+      updatePaletteResults(items);
+      return;
+    }
+    if (evt.key === 'Enter') {
+      evt.preventDefault();
+      runPaletteItem(state.paletteIndex);
+    }
+  });
+
   window.addEventListener('popstate', () => onRouteChange());
   window.addEventListener('keydown', (evt) => {
+    if ((evt.metaKey || evt.ctrlKey) && !evt.altKey && String(evt.key || '').toLowerCase() === 'k') {
+      evt.preventDefault();
+      if (state.paletteOpen) closePalette();
+      else if (state.authed) openPalette();
+      return;
+    }
+    if (evt.key === 'Escape' && state.paletteOpen) { closePalette(); return; }
     if (evt.key === 'Escape' && state.modal) closeModal();
   });
 

@@ -132,4 +132,79 @@ test.describe('Session detail, transcript, composer and deletion', () => {
     await expect(page.getByRole('heading', { name: 'Sessions', level: 2 })).toBeVisible();
     expect(errors).toEqual([]);
   });
+
+  test('collapses tool calls and logs, and copies prompts, tool data and responses', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    const app = await mockApp(page);
+    await page.addInitScript(() => {
+      window.__copied = [];
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async (text) => { window.__copied.push(text); } },
+      });
+    });
+    await app.gotoAuthed('/sessions/ses_done');
+    const transcript = page.locator('#transcript');
+    const tool = transcript.locator('.tool-card').first();
+    await expect(tool).toContainText('bash');
+    await expect(tool).toContainText('echo hi');
+    expect(await tool.evaluate(el => el.open)).toBe(false);
+    await tool.locator('summary').click();
+    expect(await tool.evaluate(el => el.open)).toBe(true);
+    await tool.getByRole('button', { name: 'Copy tool input' }).click();
+    await expect(page.locator('.toast').last()).toContainText('Copied');
+    expect(await page.evaluate(() => window.__copied.at(-1))).toContain('echo hi');
+
+    const logBlock = transcript.locator('details.log-block');
+    await expect(logBlock.locator('summary')).toContainText('Logs');
+    await expect(logBlock).toContainText('session saved');
+    expect(await logBlock.evaluate(el => el.open)).toBe(false);
+    await logBlock.locator('summary').click();
+    expect(await logBlock.evaluate(el => el.open)).toBe(true);
+
+    await transcript.locator('.assistant-bubble').first().getByRole('button', { name: 'Copy response' }).click();
+    await expect(page.locator('.toast').last()).toContainText('Copied');
+    expect(await page.evaluate(() => window.__copied.at(-1))).toContain('hello');
+    await transcript.locator('.prompt-bubble').first().getByRole('button', { name: 'Copy prompt' }).click();
+    expect(await page.evaluate(() => window.__copied.at(-1))).toBe('Say hello using a code block.');
+    expect(errors).toEqual([]);
+  });
+
+  test('edits a message in the composer and retries a previous message', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    const app = await mockApp(page);
+    await app.gotoAuthed('/sessions/ses_done');
+    const transcript = page.locator('#transcript');
+    await transcript.locator('.prompt-bubble').first().getByRole('button', { name: 'Edit message' }).click();
+    await expect(page.locator('#composer-form textarea[name="message"]')).toHaveValue('Say hello using a code block.');
+
+    await transcript.locator('.prompt-bubble').last().getByRole('button', { name: 'Retry message' }).click();
+    await expect(page.locator('.toast')).toContainText('Retry queued');
+    const req = app.lastRequest('POST', '/api/v1/sessions/ses_done/messages');
+    expect(req).toBeTruthy();
+    expect(req.body).toEqual({ message: 'Now summarize it.', mode: 'auto' });
+    await expect(transcript.locator('.prompt-bubble').last()).toContainText('Now summarize it.');
+    expect(errors).toEqual([]);
+  });
+
+  test('jumps to the latest transcript entry after scrolling up', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    const app = await mockApp(page);
+    await page.setViewportSize({ width: 1280, height: 560 });
+    await app.gotoAuthed('/sessions/ses_done');
+    const transcript = page.locator('#transcript');
+    const scrollable = await transcript.evaluate(el => el.scrollHeight > el.clientHeight + 20);
+    expect(scrollable).toBe(true);
+    await transcript.evaluate((el) => {
+      el.scrollTop = 0;
+      el.dispatchEvent(new Event('scroll'));
+    });
+    const jump = page.locator('#jump-latest');
+    await expect(jump).toBeVisible();
+    await jump.click();
+    await expect(jump).toBeHidden();
+    await expect.poll(async () => transcript.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(80);
+    expect(errors).toEqual([]);
+  });
+
 });

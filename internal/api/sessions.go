@@ -134,8 +134,9 @@ func (s *Server) handleUpdateSession(w http.ResponseWriter, r *http.Request) {
 }
 
 type messageInput struct {
-	Message string `json:"message"`
-	Mode    string `json:"mode"`
+	Message     string            `json:"message"`
+	Mode        string            `json:"mode"`
+	Attachments []attachmentInput `json:"attachments"`
 }
 
 func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
@@ -145,7 +146,7 @@ func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in messageInput
-	if !decodeJSON(w, r, &in) {
+	if !decodeJSONLimit(w, r, &in, 16<<20) {
 		return
 	}
 	message := strings.TrimSpace(in.Message)
@@ -161,6 +162,11 @@ func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "mode must be auto, queue, steer or follow_up")
 		return
 	}
+	preparedAttachments, err := validateAndDecodeAttachments(in.Attachments)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
 
 	activeID := s.orch.ActiveMessageID(id)
 	steerOf := ""
@@ -174,11 +180,17 @@ func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	messageID := model.NewID("msg")
+	attachments, err := writeMessageAttachments(s.cfg.StatePath, id, messageID, preparedAttachments)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
 	updated, err := s.store.UpdateSession(id, func(session *model.Session) error {
-		session.AddMessage(messageID, message, steerOf)
+		session.AddMessageWithAttachments(messageID, message, steerOf, attachments)
 		return nil
 	})
 	if err != nil {
+		removeMessageAttachmentDir(s.cfg.StatePath, id, messageID)
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "Session not found")
 			return
@@ -227,5 +239,6 @@ func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "Session not found")
 		return
 	}
+	removeSessionAttachments(s.cfg.StatePath, r.PathValue("id"))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

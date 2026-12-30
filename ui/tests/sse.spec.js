@@ -74,4 +74,22 @@ test.describe('Live SSE updates', () => {
     await expect(page.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
     expect(errors).toEqual([]);
   });
+
+  test('preserves the composer draft and scroll position when live events arrive', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    const app = await mockApp(page, {
+      sseDelayMs: 500,
+      sse: [
+        { type: 'session.delta', data: { sessionId: 'ses_run', messageId: 'msg_run', kind: 'text', text: 'Live delta while typing.' } },
+      ],
+    });
+    await app.gotoAuthed('/sessions/ses_run');
+    await expect(page.getByRole('heading', { name: 'Running session' })).toBeVisible();
+    const composer = page.locator('#composer-form textarea[name="message"]');
+    await composer.fill('Keep this draft while streaming');
+    await expect(page.locator('#transcript')).toContainText('Live delta while typing.', { timeout: 10000 });
+    await expect(composer).toHaveValue('Keep this draft while streaming');
+    expect(errors).toEqual([]);
+  });
+
 });

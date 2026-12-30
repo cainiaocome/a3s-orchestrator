@@ -179,7 +179,7 @@ test.describe('Agent configuration modals and actions', () => {
     expect(errors).toEqual([]);
   });
 
-  test('copies the container shell command and falls back to a prompt', async ({ page }) => {
+  test('opens the live terminal and copies the container shell command with prompt fallback', async ({ page }) => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page);
     await page.addInitScript(() => {
@@ -193,7 +193,13 @@ test.describe('Agent configuration modals and actions', () => {
     });
     await app.gotoAuthed('/projects/prj_core');
     const adam = page.locator('.agent-card').filter({ hasText: 'Adam' });
-    await adam.getByRole('button', { name: 'Copy container shell command' }).click();
+    await adam.getByRole('button', { name: 'Open terminal' }).click();
+    await expect(page).toHaveURL(/\/terminal\/agt_adam$/);
+    await expect(page.locator('.topbar h1')).toHaveText('Terminal');
+    await expect(page.getByRole('heading', { name: 'Adam terminal' })).toBeVisible();
+    await expect(page.locator('#terminal-input')).toBeEnabled();
+
+    await page.getByRole('button', { name: 'Copy docker exec' }).click();
     await expect(page.locator('.toast')).toContainText('docker exec -it sandbox-sb-adam-1 /bin/bash');
     expect(app.lastRequest('GET', '/api/v1/agents/agt_adam/shell')).toBeTruthy();
     expect(await page.evaluate(() => window.__copied)).toEqual(['docker exec -it sandbox-sb-adam-1 /bin/bash']);
@@ -201,7 +207,7 @@ test.describe('Agent configuration modals and actions', () => {
     await page.evaluate(() => {
       navigator.clipboard.writeText = async () => { throw new Error('clipboard denied'); };
     });
-    await adam.getByRole('button', { name: 'Copy container shell command' }).click();
+    await page.getByRole('button', { name: 'Copy docker exec' }).click();
     await expect.poll(() => page.evaluate(() => window.__prompted.length)).toBe(1);
     expect(await page.evaluate(() => window.__prompted[0].value)).toBe('docker exec -it sandbox-sb-adam-1 /bin/bash');
     expect(errors).toEqual([]);

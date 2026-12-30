@@ -49,22 +49,30 @@ type Orchestrator struct {
 	activeBySession map[string]*activeRun           // sessionID -> active run
 	busyAgents      map[string]*activeRun           // agentID -> active run
 
+	terminalMu       sync.Mutex
+	terminalSessions map[string]string             // agentID:terminalID -> execd bash session id
+	terminalRunning  map[string]bool               // agentID:terminalID -> active command
+	terminalCancel   map[string]context.CancelFunc // agentID:terminalID -> cancel active command
+
 	wake chan struct{}
 }
 
 func NewOrchestrator(cfg config.Config, store *store.Store, hub *hub.Hub) *Orchestrator {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Orchestrator{
-		cfg:             cfg,
-		store:           store,
-		hub:             hub,
-		rootCtx:         ctx,
-		rootCancel:      cancel,
-		sandboxes:       make(map[string]*opensandbox.Sandbox),
-		running:         make(map[string]*activeRun),
-		activeBySession: make(map[string]*activeRun),
-		busyAgents:      make(map[string]*activeRun),
-		wake:            make(chan struct{}, 1),
+		cfg:              cfg,
+		store:            store,
+		hub:              hub,
+		rootCtx:          ctx,
+		rootCancel:       cancel,
+		sandboxes:        make(map[string]*opensandbox.Sandbox),
+		running:          make(map[string]*activeRun),
+		activeBySession:  make(map[string]*activeRun),
+		busyAgents:       make(map[string]*activeRun),
+		terminalSessions: make(map[string]string),
+		terminalRunning:  make(map[string]bool),
+		terminalCancel:   make(map[string]context.CancelFunc),
+		wake:             make(chan struct{}, 1),
 	}
 }
 
@@ -483,6 +491,7 @@ func (o *Orchestrator) StopAgent(ctx context.Context, agentID string) (model.Age
 	if !ok {
 		return model.AgentView{}, store.ErrNotFound
 	}
+	o.clearTerminalState(agentID)
 	o.cancelAgentRun(agentID)
 
 	o.lifecycleMu.Lock()
@@ -694,31 +703,61 @@ func (o *Orchestrator) prepareWorkspace(ctx context.Context, sb *opensandbox.San
 	return sessionDir, nil
 }
 
+type runtimeAttachment struct {
+	Name     string `json:"name"`
+	Path     string `json:"path"`
+	Size     int64  `json:"size"`
+	MimeType string `json:"mimeType,omitempty"`
+}
+
 type runtimeRequest struct {
-	ProtocolVersion  int    `json:"protocolVersion"`
-	SessionID        string `json:"sessionId"`
-	MessageID        string `json:"messageId"`
-	Message          string `json:"message"`
-	SessionTitle     string `json:"sessionTitle,omitempty"`
-	AgentID          string `json:"agentId"`
-	AgentName        string `json:"agentName"`
-	SystemPromptFile string `json:"systemPromptFile"`
-	SessionDir       string `json:"sessionDir"`
-	Cwd              string `json:"cwd"`
+	ProtocolVersion  int                 `json:"protocolVersion"`
+	SessionID        string              `json:"sessionId"`
+	MessageID        string              `json:"messageId"`
+	Message          string              `json:"message"`
+	SessionTitle     string              `json:"sessionTitle,omitempty"`
+	AgentID          string              `json:"agentId"`
+	AgentName        string              `json:"agentName"`
+	SystemPromptFile string              `json:"systemPromptFile"`
+	SessionDir       string              `json:"sessionDir"`
+	Cwd              string              `json:"cwd"`
+	Attachments      []runtimeAttachment `json:"attachments,omitempty"`
 }
 
 func (o *Orchestrator) uploadRuntimeRequest(ctx context.Context, sb *opensandbox.Sandbox, agent model.Agent, session model.Session, message model.SessionMessage, sessionDir string) (string, error) {
+	reqMessage := message.Prompt
+	var attachments []runtimeAttachment
+	if len(message.Attachments) > 0 {
+		var note strings.Builder
+		note.WriteString(reqMessage)
+		note.WriteString("\n\nAttached files are available in the workspace:\n")
+		for _, a := range message.Attachments {
+			mime := a.MimeType
+			if mime == "" {
+				mime = "application/octet-stream"
+			}
+			fmt.Fprintf(&note, "- %s (%s, %d bytes): %s\n", a.Name, mime, a.Size, a.Path)
+			attachments = append(attachments, runtimeAttachment{
+				Name:     a.Name,
+				Path:     a.Path,
+				Size:     a.Size,
+				MimeType: a.MimeType,
+			})
+		}
+		reqMessage = note.String()
+	}
 	req := runtimeRequest{
 		ProtocolVersion:  1,
 		SessionID:        session.ID,
 		MessageID:        message.ID,
-		Message:          message.Prompt,
+		Message:          reqMessage,
 		SessionTitle:     session.Title,
 		AgentID:          agent.ID,
 		AgentName:        agent.Name,
 		SystemPromptFile: systemPromptPath,
 		SessionDir:       sessionDir,
 		Cwd:              "/workspace",
+		Attachments:      attachments,
 	}
 	data, err := json.MarshalIndent(req, "", "  ")
 	if err != nil {
@@ -865,6 +904,15 @@ func (o *Orchestrator) runMessage(ctx context.Context, sessionID, messageID stri
 			return
 		}
 		fail("could not prepare agent workspace: "+err.Error(), nil)
+		return
+	}
+	if err := o.uploadMessageAttachments(ctx, sb, sessionID, messageID, message.Attachments); err != nil {
+		if ctx.Err() != nil {
+			o.finishMessage(sessionID, messageID, model.MessageStatusCancelled, "cancelled", nil, model.Usage{})
+			o.touchAgent(agent.ID)
+			return
+		}
+		fail("could not upload message attachments: "+err.Error(), nil)
 		return
 	}
 	requestPath, err := o.uploadRuntimeRequest(ctx, sb, agent, session, message, sessionDir)

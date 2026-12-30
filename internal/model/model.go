@@ -44,6 +44,24 @@ type AgentFile struct {
 	Group   string `json:"group,omitempty"`
 }
 
+// Attachment is a file uploaded with a session message. The bytes are kept in
+// the orchestrator data directory and uploaded into the sandbox before the
+// runtime runs the turn.
+type Attachment struct {
+	Name     string `json:"name"`
+	Path     string `json:"path"`
+	Size     int64  `json:"size"`
+	MimeType string `json:"mimeType,omitempty"`
+}
+
+// CopyAttachments returns a copy of an attachment slice.
+func CopyAttachments(in []Attachment) []Attachment {
+	if in == nil {
+		return nil
+	}
+	return append([]Attachment(nil), in...)
+}
+
 // AgentPlatform constrains the sandbox platform.
 type AgentPlatform struct {
 	OS   string `json:"os,omitempty"`
@@ -261,32 +279,34 @@ type Usage struct {
 
 // Event is a persisted, UI-friendly session transcript event.
 type Event struct {
-	Seq        int       `json:"seq"`
-	MessageID  string    `json:"messageId,omitempty"`
-	Type       string    `json:"type"`
-	Timestamp  time.Time `json:"timestamp"`
-	Text       string    `json:"text,omitempty"`
-	ToolName   string    `json:"toolName,omitempty"`
-	ToolID     string    `json:"toolCallId,omitempty"`
-	Args       any       `json:"args,omitempty"`
-	Result     string    `json:"result,omitempty"`
-	IsError    bool      `json:"isError,omitempty"`
-	DurationMs *int64    `json:"durationMs,omitempty"`
-	ExitCode   *int      `json:"exitCode,omitempty"`
+	Seq         int          `json:"seq"`
+	MessageID   string       `json:"messageId,omitempty"`
+	Type        string       `json:"type"`
+	Timestamp   time.Time    `json:"timestamp"`
+	Text        string       `json:"text,omitempty"`
+	ToolName    string       `json:"toolName,omitempty"`
+	ToolID      string       `json:"toolCallId,omitempty"`
+	Args        any          `json:"args,omitempty"`
+	Result      string       `json:"result,omitempty"`
+	IsError     bool         `json:"isError,omitempty"`
+	DurationMs  *int64       `json:"durationMs,omitempty"`
+	ExitCode    *int         `json:"exitCode,omitempty"`
+	Attachments []Attachment `json:"attachments,omitempty"`
 }
 
 // SessionMessage is one user message and the run produced for it.
 type SessionMessage struct {
-	ID         string     `json:"id"`
-	Prompt     string     `json:"prompt"`
-	Status     string     `json:"status"`
-	SteerOf    string     `json:"steerOf,omitempty"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	StartedAt  *time.Time `json:"startedAt,omitempty"`
-	FinishedAt *time.Time `json:"finishedAt,omitempty"`
-	ExitCode   *int       `json:"exitCode,omitempty"`
-	Error      string     `json:"error,omitempty"`
-	Usage      Usage      `json:"usage"`
+	ID          string       `json:"id"`
+	Prompt      string       `json:"prompt"`
+	Status      string       `json:"status"`
+	SteerOf     string       `json:"steerOf,omitempty"`
+	CreatedAt   time.Time    `json:"createdAt"`
+	StartedAt   *time.Time   `json:"startedAt,omitempty"`
+	FinishedAt  *time.Time   `json:"finishedAt,omitempty"`
+	ExitCode    *int         `json:"exitCode,omitempty"`
+	Error       string       `json:"error,omitempty"`
+	Usage       Usage        `json:"usage"`
+	Attachments []Attachment `json:"attachments,omitempty"`
 }
 
 // Session is a persistent conversation with an agent. It owns messages,
@@ -378,19 +398,32 @@ func (s *Session) RefreshStatus() {
 
 // AddMessage appends a queued user message and its transcript event.
 func (s *Session) AddMessage(id, prompt, steerOf string) SessionMessage {
+	return s.AddMessageWithAttachments(id, prompt, steerOf, nil)
+}
+
+// AddMessageWithAttachments appends a queued user message, its attachments
+// metadata and its transcript event.
+func (s *Session) AddMessageWithAttachments(id, prompt, steerOf string, attachments []Attachment) SessionMessage {
 	now := time.Now().UTC()
 	msg := SessionMessage{
-		ID:        id,
-		Prompt:    prompt,
-		Status:    MessageStatusQueued,
-		SteerOf:   steerOf,
-		CreatedAt: now,
+		ID:          id,
+		Prompt:      prompt,
+		Status:      MessageStatusQueued,
+		SteerOf:     steerOf,
+		CreatedAt:   now,
+		Attachments: CopyAttachments(attachments),
 	}
 	s.Messages = append(s.Messages, msg)
 	if strings.TrimSpace(s.Title) == "" {
 		s.Title = TitleFromPrompt(prompt)
 	}
-	s.AppendEvent(Event{MessageID: id, Type: "user", Text: prompt, Timestamp: now})
+	s.AppendEvent(Event{
+		MessageID:   id,
+		Type:        "user",
+		Text:        prompt,
+		Attachments: CopyAttachments(attachments),
+		Timestamp:   now,
+	})
 	s.UpdatedAt = now
 	s.LastActiveAt = &now
 	s.RefreshStatus()
@@ -445,6 +478,7 @@ func (s Session) Clone() Session {
 		msg.StartedAt = copyTimePtr(msg.StartedAt)
 		msg.FinishedAt = copyTimePtr(msg.FinishedAt)
 		msg.ExitCode = copyIntPtr(msg.ExitCode)
+		msg.Attachments = CopyAttachments(msg.Attachments)
 		messages[i] = msg
 	}
 	s.Messages = messages
@@ -453,6 +487,7 @@ func (s Session) Clone() Session {
 		ev := s.Events[i]
 		ev.DurationMs = copyInt64Ptr(ev.DurationMs)
 		ev.ExitCode = copyIntPtr(ev.ExitCode)
+		ev.Attachments = CopyAttachments(ev.Attachments)
 		events[i] = ev
 	}
 	s.Events = events

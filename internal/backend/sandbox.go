@@ -3,7 +3,9 @@ package backend
 import (
 	"context"
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strconv"
@@ -172,6 +174,40 @@ func (o *Orchestrator) uploadAgentFiles(ctx context.Context, sb *opensandbox.San
 	}
 	if err := sb.UploadFiles(ctx, entries); err != nil {
 		return fmt.Errorf("upload agent files: %w", err)
+	}
+	return nil
+}
+
+func (o *Orchestrator) uploadMessageAttachments(ctx context.Context, sb *opensandbox.Sandbox, sessionID, messageID string, attachments []model.Attachment) error {
+	if len(attachments) == 0 {
+		return nil
+	}
+	dir := path.Join("/workspace/.a3s/attachments", messageID)
+	if _, err := sb.RunCommand(ctx, "mkdir -p "+shellQuote(dir), nil); err != nil {
+		return fmt.Errorf("create attachment directory: %w", err)
+	}
+	entries := make([]opensandbox.UploadFileEntry, 0, len(attachments))
+	for _, a := range attachments {
+		name := filepath.Base(a.Name)
+		serverPath := filepath.Join(filepath.Dir(o.cfg.StatePath), "attachments", sessionID, messageID, name)
+		data, err := os.ReadFile(serverPath)
+		if err != nil {
+			return fmt.Errorf("read attachment %s: %w", a.Name, err)
+		}
+		dest := path.Join(dir, name)
+		entries = append(entries, opensandbox.UploadFileEntry{
+			File: strings.NewReader(string(data)),
+			Options: opensandbox.UploadFileOptions{
+				FileName: name,
+				Metadata: opensandbox.FileMetadata{
+					Path: dest,
+					Mode: 644,
+				},
+			},
+		})
+	}
+	if err := sb.UploadFiles(ctx, entries); err != nil {
+		return fmt.Errorf("upload attachments: %w", err)
 	}
 	return nil
 }

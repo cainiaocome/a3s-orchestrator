@@ -48,6 +48,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/agents/{id}/start", s.auth(s.handleStartAgent))
 	mux.HandleFunc("POST /api/v1/agents/{id}/stop", s.auth(s.handleStopAgent))
 	mux.HandleFunc("POST /api/v1/agents/{id}/sessions", s.auth(s.handleCreateAgentSession))
+	mux.HandleFunc("POST /api/v1/agents/{id}/terminal/exec", s.auth(s.handleAgentTerminalExec))
 	mux.HandleFunc("POST /api/v1/agents/{id}/exec", s.auth(s.handleAgentExec))
 	mux.HandleFunc("GET /api/v1/agents/{id}/shell", s.auth(s.handleAgentShell))
 
@@ -59,6 +60,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/sessions/{id}/messages", s.auth(s.handleSessionMessage))
 	mux.HandleFunc("POST /api/v1/sessions/{id}/cancel", s.auth(s.handleCancelSession))
 	mux.HandleFunc("GET /api/v1/sessions/{id}/events", s.auth(s.handleSessionEvents))
+	mux.HandleFunc("GET /api/v1/sessions/{id}/attachments/{messageId}/{name}", s.auth(s.handleSessionAttachment))
 
 	mux.HandleFunc("/", s.handleWeb)
 	return loggingMiddleware(mux)
@@ -126,7 +128,11 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+	return decodeJSONLimit(w, r, dst, 2<<20)
+}
+
+func decodeJSONLimit(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(dst); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body: "+err.Error())
@@ -139,7 +145,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":  "ok",
 		"service": "a3s-orchestrator",
-		"version": "0.3.0",
+		"version": "0.4.0",
 		"time":    time.Now().UTC(),
 	})
 }
@@ -201,7 +207,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		recent = recent[:8]
 	}
 	writeJSON(w, http.StatusOK, Overview{
-		Version:        "0.3.0",
+		Version:        "0.4.0",
 		Stats:          stats,
 		Projects:       projects,
 		Agents:         agents,

@@ -113,6 +113,7 @@ function makeDefaultSessions() {
           finishedAt: iso(-590),
           exitCode: 0,
           usage: { input: 200, output: 80, cacheRead: 20, cacheWrite: 5, totalTokens: 305, cost: 0.0456 },
+          attachments: [{ name: 'notes.txt', path: '/workspace/.a3s/attachments/msg_done_1/notes.txt', size: 12, mimeType: 'text/plain' }],
         },
         {
           id: 'msg_done_2',
@@ -126,7 +127,7 @@ function makeDefaultSessions() {
         },
       ],
       events: [
-        { seq: 1, messageId: 'msg_done_1', type: 'user', text: 'Say hello using a code block.', timestamp: iso(-600) },
+        { seq: 1, messageId: 'msg_done_1', type: 'user', text: 'Say hello using a code block.', timestamp: iso(-600), attachments: [{ name: 'notes.txt', path: '/workspace/.a3s/attachments/msg_done_1/notes.txt', size: 12, mimeType: 'text/plain' }] },
         { seq: 2, messageId: 'msg_done_1', type: 'assistant', text: 'Sure — `hello` from **Adam**.\n\n```js\nconsole.log("hello");\n```', timestamp: iso(-590) },
         { seq: 3, messageId: 'msg_done_1', type: 'thinking', text: 'The user wants a greeting.', timestamp: iso(-589) },
         { seq: 4, messageId: 'msg_done_1', type: 'tool_start', toolCallId: 'call_2', toolName: 'bash', args: { command: 'echo hi' }, timestamp: iso(-585) },
@@ -288,8 +289,11 @@ async function mockApp(page, options = {}) {
     nextMessage: 100,
     nextAgent: 1,
     nextProject: 1,
+    attachmentData: new Map(),
     _sseServed: 0,
   };
+
+  state.attachmentData.set('ses_done/msg_done_1/notes.txt', { mimeType: 'text/plain', data: Buffer.from('hello notes!') });
 
   const json = (route, status, body) => route.fulfill({
     status,
@@ -364,7 +368,7 @@ async function mockApp(page, options = {}) {
 
     if (method === 'GET' && url.pathname === '/api/v1/overview') {
       return json(route, 200, {
-        version: '0.3.0',
+        version: '0.4.0',
         stats: statsFor(state.agents, state.sessions, state.projects),
         projects: state.projects,
         agents: state.agents.map(agentView),
@@ -469,6 +473,19 @@ async function mockApp(page, options = {}) {
       state.sessions.unshift(session);
       return json(route, 201, session);
     }
+    const attachmentMatch = url.pathname.match(/^\/api\/v1\/sessions\/([^/]+)\/attachments\/([^/]+)\/([^/]+)$/);
+    if (method === 'GET' && attachmentMatch) {
+      const sessionId = decodeURIComponent(attachmentMatch[1]);
+      const messageId = decodeURIComponent(attachmentMatch[2]);
+      const name = decodeURIComponent(attachmentMatch[3]);
+      const item = state.attachmentData.get(`${sessionId}/${messageId}/${name}`);
+      if (!item) return error(route, 404, 'ATTACHMENT_NOT_FOUND', 'Attachment not found');
+      return route.fulfill({
+        status: 200,
+        headers: { 'Content-Type': item.mimeType, 'Content-Disposition': `attachment; filename="${name}"` },
+        body: item.data,
+      });
+    }
     const sessionMatch = url.pathname.match(/^\/api\/v1\/sessions\/([^/]+)$/);
     if (sessionMatch) {
       const id = decodeURIComponent(sessionMatch[1]);
@@ -507,6 +524,17 @@ async function mockApp(page, options = {}) {
       }
       const msgId = `msg_new_${state.nextMessage++}`;
       const now = iso();
+      const attachments = (Array.isArray(body?.attachments) ? body.attachments : []).map((att) => {
+        const data = Buffer.from(String(att.dataBase64 || ''), 'base64');
+        const name = String(att.name || 'attachment');
+        state.attachmentData.set(`${session.id}/${msgId}/${name}`, { mimeType: att.mimeType || 'application/octet-stream', data });
+        return {
+          name,
+          path: `/workspace/.a3s/attachments/${msgId}/${name}`,
+          size: data.length,
+          mimeType: att.mimeType || 'application/octet-stream',
+        };
+      });
       session.messages.push({
         id: msgId,
         prompt: message,
@@ -514,9 +542,10 @@ async function mockApp(page, options = {}) {
         steerOf,
         createdAt: now,
         usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0 },
+        ...(attachments.length ? { attachments } : {}),
       });
       if (!String(session.title || '').trim()) session.title = message.split(/\r?\n/)[0].slice(0, 80);
-      session.events.push({ seq: nextEventSeq(session), messageId: msgId, type: 'user', text: message, timestamp: now });
+      session.events.push({ seq: nextEventSeq(session), messageId: msgId, type: 'user', text: message, timestamp: now, ...(attachments.length ? { attachments } : {}) });
       refreshSessionStatus(session);
       return json(route, 201, session);
     }
@@ -620,6 +649,17 @@ async function mockApp(page, options = {}) {
       if (!agent) return error(route, 404, 'AGENT_NOT_FOUND', 'Agent not found');
       const container = `sandbox-${agent.sandboxId || id}`;
       return json(route, 200, { container, command: `docker exec -it ${container} /bin/bash` });
+    }
+    const terminalExecMatch = url.pathname.match(/^\/api\/v1\/agents\/([^/]+)\/terminal\/exec$/);
+    if (method === 'POST' && terminalExecMatch) {
+      const id = decodeURIComponent(terminalExecMatch[1]);
+      const agent = state.agents.find(a => a.id === id);
+      if (!agent) return error(route, 404, 'AGENT_NOT_FOUND', 'Agent not found');
+      if (agent.status !== 'running' || !agent.sandboxId) return error(route, 409, 'AGENT_NOT_RUNNING', 'Start the agent sandbox before opening a terminal');
+      const data = body || {};
+      if (!String(data.terminalId || '').trim()) return error(route, 400, 'VALIDATION_ERROR', 'terminalId is required');
+      if (!String(data.command || '').trim()) return error(route, 400, 'VALIDATION_ERROR', 'command is required');
+      return json(route, 202, { accepted: true, agentId: id, terminalId: String(data.terminalId) });
     }
     const execMatch = url.pathname.match(/^\/api\/v1\/agents\/([^/]+)\/exec$/);
     if (method === 'POST' && execMatch) {
