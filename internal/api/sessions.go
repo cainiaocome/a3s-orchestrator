@@ -13,9 +13,10 @@ import (
 )
 
 func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
+	projectID := strings.TrimSpace(r.URL.Query().Get("projectId"))
 	agentID := strings.TrimSpace(r.URL.Query().Get("agentId"))
 	status := strings.TrimSpace(r.URL.Query().Get("status"))
-	sessions := s.store.ListSessions(agentID, status)
+	sessions := s.store.ListSessionsFiltered(projectID, agentID, status)
 	writeJSON(w, http.StatusOK, map[string]any{"items": sessions})
 }
 

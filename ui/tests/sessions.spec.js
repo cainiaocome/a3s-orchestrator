@@ -35,7 +35,7 @@ test.describe('Session launch modal and session list', () => {
   test('New session on an agent card selects that agent and submits it', async ({ page }) => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page);
-    await app.gotoAuthed('/swarm');
+    await app.gotoAuthed('/projects/prj_core');
     const atlas = page.locator('.agent-card').filter({ hasText: 'Atlas' });
     await atlas.getByRole('button', { name: 'New session' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
@@ -128,7 +128,7 @@ test.describe('Session launch modal and session list', () => {
     const app = await mockApp(page);
     await app.gotoAuthed('/sessions');
     await expect(page.locator('table tbody tr')).toHaveCount(5);
-    const filter = (name) => page.locator('.filter-btn').filter({ hasText: name });
+    const filter = (name) => page.locator('.status-filter-row .filter-btn').filter({ hasText: name });
     const rows = page.locator('table tbody tr');
 
     await filter('Running').click();
@@ -169,9 +169,9 @@ test.describe('Session launch modal and session list', () => {
       }],
     });
     await app.gotoAuthed('/sessions');
-    await page.locator('.filter-btn').filter({ hasText: 'Error' }).click();
+    await page.locator('.status-filter-row .filter-btn').filter({ hasText: 'Error' }).click();
     await expect(page.getByRole('heading', { name: 'No sessions in this view' })).toBeVisible();
-    await page.locator('.filter-btn').filter({ hasText: 'All' }).click();
+    await page.locator('.status-filter-row .filter-btn').filter({ hasText: 'All' }).click();
     await expect(page.locator('table tbody tr')).toHaveCount(1);
     expect(errors).toEqual([]);
   });

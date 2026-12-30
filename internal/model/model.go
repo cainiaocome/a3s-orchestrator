@@ -50,9 +50,23 @@ type AgentPlatform struct {
 	Arch string `json:"arch,omitempty"`
 }
 
+// Project groups a swarm of agents. An agent belongs to exactly one project.
+type Project struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description,omitempty"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+}
+
+func (p Project) Clone() Project {
+	return p
+}
+
 // Agent is the persisted configuration and runtime state of one worker.
 type Agent struct {
 	ID               string            `json:"id"`
+	ProjectID        string            `json:"projectId"`
 	Name             string            `json:"name"`
 	Role             string            `json:"role"`
 	Description      string            `json:"description,omitempty"`
@@ -78,6 +92,7 @@ type Agent struct {
 // AgentView is the API-safe representation: sensitive env values are masked.
 type AgentView struct {
 	ID               string            `json:"id"`
+	ProjectID        string            `json:"projectId"`
 	Name             string            `json:"name"`
 	Role             string            `json:"role"`
 	Description      string            `json:"description,omitempty"`
@@ -196,6 +211,7 @@ func copyInt64Ptr(in *int64) *int64 {
 func (a Agent) View() AgentView {
 	return AgentView{
 		ID:               a.ID,
+		ProjectID:        a.ProjectID,
 		Name:             a.Name,
 		Role:             a.Role,
 		Description:      a.Description,
@@ -445,6 +461,7 @@ func (s Session) Clone() Session {
 
 type State struct {
 	Version  int        `json:"version"`
+	Projects []*Project `json:"projects"`
 	Agents   []*Agent   `json:"agents"`
 	Sessions []*Session `json:"sessions"`
 }

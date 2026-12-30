@@ -33,6 +33,13 @@ func TestNewStoreMigratesLegacyTaskState(t *testing.T) {
 	if len(st.ListAgents()) != 1 || st.ListAgents()[0].ID != "agt_old" {
 		t.Fatalf("agents not preserved: %#v", st.ListAgents())
 	}
+	projects := st.ListProjects()
+	if len(projects) != 1 || projects[0].Name != "Default" {
+		t.Fatalf("legacy agents should migrate into a default project: %#v", projects)
+	}
+	if st.ListAgents()[0].ProjectID != projects[0].ID {
+		t.Fatalf("legacy agent not assigned to default project: %#v", st.ListAgents()[0])
+	}
 	if len(st.ListSessions("", "")) != 0 {
 		t.Fatalf("legacy tasks should not become sessions: %#v", st.ListSessions("", ""))
 	}

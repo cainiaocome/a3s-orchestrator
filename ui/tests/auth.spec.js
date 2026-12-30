@@ -23,7 +23,7 @@ test.describe('Authentication and session', () => {
     const app = await mockApp(page);
     await app.login();
     await expect(page.locator('.topbar h1')).toHaveText('Command center');
-    await expect(page.getByText('One swarm, many sessions.')).toBeVisible();
+    await expect(page.getByText('Projects, swarms, many sessions.')).toBeVisible();
     await expect(page.getByText('Adam', { exact: true }).first()).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem('a3s-api-key'))).toBe('test-key');
 

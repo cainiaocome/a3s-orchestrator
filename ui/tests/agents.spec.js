@@ -10,7 +10,7 @@ test.describe('Agent configuration modals and actions', () => {
   test('creates an agent from every modal field and sends the expected payload', async ({ page }) => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page);
-    await app.gotoAuthed('/swarm');
+    await app.gotoAuthed('/projects/prj_core');
     await openCreateAgent(page);
 
     await page.locator('#agent-name').fill('Nova');
@@ -39,6 +39,7 @@ test.describe('Agent configuration modals and actions', () => {
     expect(req).toBeTruthy();
     expect(req.headers['x-api-key']).toBe('test-key');
     expect(req.body).toEqual({
+      projectId: 'prj_core',
       name: 'Nova',
       role: 'Researcher',
       description: 'Finds answers in the sandbox',
@@ -58,7 +59,7 @@ test.describe('Agent configuration modals and actions', () => {
   test('validates agent fields, env syntax, files JSON and keeps the modal open on errors', async ({ page }) => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page);
-    await app.gotoAuthed('/swarm');
+    await app.gotoAuthed('/projects/prj_core');
     await openCreateAgent(page);
 
     await page.locator('#agent-name').fill('   ');
@@ -92,7 +93,7 @@ test.describe('Agent configuration modals and actions', () => {
   test('shows API failures inside the agent modal without losing the form', async ({ page }) => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page);
-    await app.gotoAuthed('/swarm');
+    await app.gotoAuthed('/projects/prj_core');
     app.state.failNext['POST /api/v1/agents'] = { status: 500, body: { code: 'STORE_ERROR', message: 'store unavailable' } };
     await openCreateAgent(page);
     await page.locator('#agent-name').fill('Broken');
@@ -108,7 +109,7 @@ test.describe('Agent configuration modals and actions', () => {
   test('edits an agent, preserves masked keys and PATCHes the expected fields', async ({ page }) => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page);
-    await app.gotoAuthed('/swarm');
+    await app.gotoAuthed('/projects/prj_core');
     const card = page.locator('.agent-card').filter({ hasText: 'Adam' });
     await card.getByRole('button', { name: 'Configure' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
@@ -132,6 +133,7 @@ test.describe('Agent configuration modals and actions', () => {
     expect(req).toBeTruthy();
     expect(req.body.env).toEqual({ EDITOR: 'vim', CORALBRICKS_API_KEY: '********', NEW_FLAG: 'yes' });
     expect(req.body.description).toBe('Updated description');
+    expect(req.body.projectId).toBe('prj_core');
     expect(req.body.image).toBe('ghcr.io/cainiaocome/a3s-agent/adam:latest');
     expect(req.body.files).toHaveLength(2);
     await expect(page.locator('.agent-card').filter({ hasText: 'Adam' })).toContainText('Updated description');
@@ -141,7 +143,7 @@ test.describe('Agent configuration modals and actions', () => {
   test('starts and stops agents from their cards', async ({ page }) => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page);
-    await app.gotoAuthed('/swarm');
+    await app.gotoAuthed('/projects/prj_core');
 
     const atlas = page.locator('.agent-card').filter({ hasText: 'Atlas' });
     await expect(atlas.getByRole('button', { name: 'Start' })).toBeVisible();
@@ -161,7 +163,7 @@ test.describe('Agent configuration modals and actions', () => {
   test('requires confirmation before deleting an agent', async ({ page }) => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page);
-    await app.gotoAuthed('/swarm');
+    await app.gotoAuthed('/projects/prj_core');
     const adam = page.locator('.agent-card').filter({ hasText: 'Adam' });
 
     page.once('dialog', dialog => dialog.dismiss());
@@ -189,7 +191,7 @@ test.describe('Agent configuration modals and actions', () => {
         value: { writeText: async (text) => { window.__copied.push(text); } },
       });
     });
-    await app.gotoAuthed('/swarm');
+    await app.gotoAuthed('/projects/prj_core');
     const adam = page.locator('.agent-card').filter({ hasText: 'Adam' });
     await adam.getByRole('button', { name: 'Copy container shell command' }).click();
     await expect(page.locator('.toast')).toContainText('docker exec -it sandbox-sb-adam-1 /bin/bash');
@@ -208,7 +210,7 @@ test.describe('Agent configuration modals and actions', () => {
   test('closes modals via backdrop, Escape, Cancel and close button without closing on inside clicks', async ({ page }) => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page);
-    await app.gotoAuthed('/swarm');
+    await app.gotoAuthed('/projects/prj_core');
 
     await openCreateAgent(page);
     await page.locator('#agent-name').click();
@@ -235,7 +237,7 @@ test.describe('Agent configuration modals and actions', () => {
     const errors = collectPageErrors(page);
     const app = await mockApp(page);
     await page.setViewportSize({ width: 1280, height: 577 });
-    await app.gotoAuthed('/swarm');
+    await app.gotoAuthed('/projects/prj_core');
     await openCreateAgent(page);
 
     const metrics = await page.evaluate(() => {

@@ -16,8 +16,10 @@ func TestSessionsAPI(t *testing.T) {
 	api.expectError(http.MethodPost, "/api/v1/sessions", map[string]any{"message": "hi"}, nil, http.StatusBadRequest, "VALIDATION_ERROR", "agentId is required")
 	api.expectError(http.MethodPost, "/api/v1/sessions", map[string]any{"agentId": "missing"}, nil, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
 
-	adam := api.createAgent(map[string]any{"name": "Adam", "image": "example/adam:latest"})
-	atlas := api.createAgent(map[string]any{"name": "Atlas", "image": "example/atlas:latest"})
+	alpha := api.createProject("Alpha")
+	beta := api.createProject("Beta")
+	adam := api.createAgent(map[string]any{"projectId": alpha.ID, "name": "Adam", "image": "example/adam:latest"})
+	atlas := api.createAgent(map[string]any{"projectId": beta.ID, "name": "Atlas", "image": "example/atlas:latest"})
 
 	api.expectError(http.MethodPost, "/api/v1/sessions", "{", nil, http.StatusBadRequest, "INVALID_JSON", "Invalid request body")
 	api.expectError(http.MethodPost, "/api/v1/agents/missing/sessions", map[string]any{}, nil, http.StatusNotFound, "AGENT_NOT_FOUND", "Agent not found")
@@ -90,6 +92,15 @@ func TestSessionsAPI(t *testing.T) {
 	api.requestJSON(http.MethodGet, "/api/v1/sessions?status=idle", nil, nil, http.StatusOK, &list)
 	if len(list.Items) != 1 || list.Items[0].ID != empty.ID {
 		t.Fatalf("idle filter = %#v", list.Items)
+	}
+	api.requestJSON(http.MethodGet, "/api/v1/sessions?projectId="+alpha.ID, nil, nil, http.StatusOK, &list)
+	if len(list.Items) != 2 {
+		t.Fatalf("project filter len = %d, want 2: %#v", len(list.Items), list.Items)
+	}
+	for _, item := range list.Items {
+		if item.AgentID != adam.ID {
+			t.Fatalf("project filter returned non-project session: %#v", item)
+		}
 	}
 
 	var got model.Session

@@ -33,6 +33,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/overview", s.auth(s.handleOverview))
 	mux.HandleFunc("GET /api/v1/events", s.auth(s.handleEvents))
 
+	mux.HandleFunc("GET /api/v1/projects", s.auth(s.handleListProjects))
+	mux.HandleFunc("POST /api/v1/projects", s.auth(s.handleCreateProject))
+	mux.HandleFunc("GET /api/v1/projects/{id}", s.auth(s.handleGetProject))
+	mux.HandleFunc("PATCH /api/v1/projects/{id}", s.auth(s.handleUpdateProject))
+	mux.HandleFunc("DELETE /api/v1/projects/{id}", s.auth(s.handleDeleteProject))
+
 	mux.HandleFunc("GET /api/v1/agents", s.auth(s.handleListAgents))
 	mux.HandleFunc("POST /api/v1/agents", s.auth(s.handleCreateAgent))
 	mux.HandleFunc("GET /api/v1/agents/{id}", s.auth(s.handleGetAgent))
@@ -133,12 +139,13 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":  "ok",
 		"service": "a3s-orchestrator",
-		"version": "0.2.0",
+		"version": "0.3.0",
 		"time":    time.Now().UTC(),
 	})
 }
 
 type OverviewStats struct {
+	ProjectsTotal   int     `json:"projectsTotal"`
 	AgentsTotal     int     `json:"agentsTotal"`
 	AgentsRunning   int     `json:"agentsRunning"`
 	AgentsError     int     `json:"agentsError"`
@@ -155,15 +162,17 @@ type OverviewStats struct {
 type Overview struct {
 	Version        string                 `json:"version"`
 	Stats          OverviewStats          `json:"stats"`
+	Projects       []model.Project        `json:"projects"`
 	Agents         []model.AgentView      `json:"agents"`
 	RecentSessions []model.SessionSummary `json:"recentSessions"`
 	MaxParallel    int                    `json:"maxParallel"`
 }
 
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
+	projects := s.store.ListProjects()
 	agents := s.store.ListAgents()
 	sessions := s.store.ListSessions("", "")
-	stats := OverviewStats{AgentsTotal: len(agents), SessionsTotal: len(sessions)}
+	stats := OverviewStats{ProjectsTotal: len(projects), AgentsTotal: len(agents), SessionsTotal: len(sessions)}
 	for _, a := range agents {
 		switch a.Status {
 		case model.AgentStatusRunning:
@@ -192,8 +201,9 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		recent = recent[:8]
 	}
 	writeJSON(w, http.StatusOK, Overview{
-		Version:        "0.2.0",
+		Version:        "0.3.0",
 		Stats:          stats,
+		Projects:       projects,
 		Agents:         agents,
 		RecentSessions: recent,
 		MaxParallel:    s.cfg.MaxParallel,
@@ -235,7 +245,18 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"items": s.store.ListAgents()})
+	projectID := strings.TrimSpace(r.URL.Query().Get("projectId"))
+	agents := s.store.ListAgents()
+	if projectID != "" {
+		filtered := agents[:0]
+		for _, a := range agents {
+			if a.ProjectID == projectID {
+				filtered = append(filtered, a)
+			}
+		}
+		agents = filtered
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": agents})
 }
 
 func (s *Server) handleGetAgent(w http.ResponseWriter, r *http.Request) {

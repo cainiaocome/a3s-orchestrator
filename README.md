@@ -4,10 +4,11 @@ Control plane, scheduler, OpenSandbox client, HTTP API and web cockpit for
 [a3s](https://github.com/cainiaocome/a3s).
 
 The orchestrator runs in the same Docker Compose stack as the OpenSandbox server. It
-launches agents in isolated OpenSandbox containers, manages **persistent sessions** with
-those agents, queues messages per session, streams live transcripts over SSE, supports
-interrupt-and-resume steering, one-shot sandbox commands and container shell discovery,
-and serves the embedded web UI.
+groups agents into **projects** (each agent belongs to exactly one project; a project can
+contain a swarm of agents), launches agents in isolated OpenSandbox containers, manages
+**persistent sessions** with those agents, queues messages per session, streams live
+transcripts over SSE, supports interrupt-and-resume steering, one-shot sandbox commands
+and container shell discovery, and serves the embedded web UI.
 
 ## Repository layout
 
@@ -19,11 +20,13 @@ and serves the embedded web UI.
 ├── internal/
 │   ├── api/                  HTTP handlers, auth, web asset serving and API tests
 │   │   ├── server.go         Router, middleware, auth, health, overview and SSE
+│   │   ├── projects.go       Project CRUD, grouping and delete protection
 │   │   ├── agents.go         Agent CRUD, config validation and lifecycle endpoints
 │   │   ├── sessions.go       Session, message/steering, cancel and delete endpoints
 │   │   ├── ops.go            One-shot exec and container shell endpoints
 │   │   ├── web.go            Embedded SPA serving and fallback routing
 │   │   ├── api_test.go       Core API, auth, overview and SSE tests
+│   │   ├── projects_test.go  Project CRUD, grouping and agent move tests
 │   │   ├── agents_test.go    Agent API tests
 │   │   └── sessions_test.go  Session API and steering tests
 │   ├── backend/              Orchestrator runtime (scheduler and OpenSandbox client)
@@ -56,7 +59,13 @@ runtime backend in `internal/backend`. The only embedded assets are `ui/public/`
 `ui/embed.go` exists only to satisfy Go's `embed` package locality rules. Node modules,
 Playwright tests and test configs are never included in the binary or container image.
 
-## Sessions, not tasks
+## Projects, agents and sessions
+
+Projects group agents into swarms: a project has a name/description and many agents,
+while every agent belongs to exactly one project (`projectId`). Agents in a project keep
+independent sandboxes and sessions. Projects with agents cannot be deleted until agents
+are moved or deleted; sessions filter by project via their agent
+(`GET /api/v1/sessions?projectId=...`).
 
 The core interaction model is a **session**: a persistent conversation with one agent.
 Sessions own their messages, transcript events, cumulative usage and runtime state. There

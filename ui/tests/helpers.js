@@ -2,10 +2,30 @@ const { test, expect } = require('@playwright/test');
 
 const iso = (offsetSeconds = 0) => new Date(Date.now() + offsetSeconds * 1000).toISOString();
 
+function makeDefaultProjects() {
+  return [
+    {
+      id: 'prj_core',
+      name: 'A3S Core',
+      description: 'Core agent swarm for building a3s.',
+      createdAt: iso(-10000),
+      updatedAt: iso(-10000),
+    },
+    {
+      id: 'prj_lab',
+      name: 'Research Lab',
+      description: 'Experiments and prototypes.',
+      createdAt: iso(-9000),
+      updatedAt: iso(-9000),
+    },
+  ];
+}
+
 function makeDefaultAgents() {
   return [
     {
       id: 'agt_adam',
+      projectId: 'prj_core',
       name: 'Adam',
       role: 'Builder',
       description: 'Builds things in its sandbox.',
@@ -25,6 +45,7 @@ function makeDefaultAgents() {
     },
     {
       id: 'agt_atlas',
+      projectId: 'prj_core',
       name: 'Atlas',
       role: 'Reviewer',
       description: 'Reviews code and catches regressions.',
@@ -208,8 +229,9 @@ function sessionSummary(session) {
   };
 }
 
-function statsFor(agents, sessions) {
+function statsFor(agents, sessions, projects = []) {
   const stats = {
+    projectsTotal: projects.length,
     agentsTotal: agents.length, agentsRunning: 0, agentsError: 0,
     sessionsTotal: sessions.length, sessionsActive: 0, sessionsQueued: 0,
     sessionsRunning: 0, sessionsIdle: 0, sessionsError: 0,
@@ -254,6 +276,7 @@ function nextEventSeq(session) {
 async function mockApp(page, options = {}) {
   const state = {
     apiKey: options.apiKey || 'test-key',
+    projects: clone(options.projects ?? makeDefaultProjects()),
     agents: clone(options.agents ?? makeDefaultAgents()),
     sessions: clone(options.sessions ?? makeDefaultSessions()),
     maxParallel: options.maxParallel || 4,
@@ -264,6 +287,7 @@ async function mockApp(page, options = {}) {
     nextSession: 1,
     nextMessage: 100,
     nextAgent: 1,
+    nextProject: 1,
     _sseServed: 0,
   };
 
@@ -317,6 +341,13 @@ async function mockApp(page, options = {}) {
             const session = findSession(msg.data?.id);
             if (session) Object.assign(session, msg.data);
           }
+          if (msg.type === 'project.updated') {
+            const idx = state.projects.findIndex(p => p.id === msg.data?.id);
+            if (idx >= 0) state.projects[idx] = msg.data; else state.projects.push(msg.data);
+          }
+          if (msg.type === 'project.deleted') {
+            state.projects = state.projects.filter(p => p.id !== msg.data?.projectId);
+          }
           frames.push(`data: ${JSON.stringify(msg)}\n\n`);
         }
       }
@@ -333,21 +364,75 @@ async function mockApp(page, options = {}) {
 
     if (method === 'GET' && url.pathname === '/api/v1/overview') {
       return json(route, 200, {
-        version: '0.2.0',
-        stats: statsFor(state.agents, state.sessions),
+        version: '0.3.0',
+        stats: statsFor(state.agents, state.sessions, state.projects),
+        projects: state.projects,
         agents: state.agents.map(agentView),
         recentSessions: state.sessions.slice(0, 8).map(sessionSummary),
         maxParallel: state.maxParallel,
       });
     }
+    if (method === 'GET' && url.pathname === '/api/v1/projects') {
+      return json(route, 200, { items: state.projects });
+    }
+    if (method === 'POST' && url.pathname === '/api/v1/projects') {
+      const data = body || {};
+      const name = String(data.name || '').trim();
+      if (!name) return error(route, 400, 'VALIDATION_ERROR', 'name is required');
+      if (state.projects.some(p => p.name.toLowerCase() === name.toLowerCase())) {
+        return error(route, 400, 'VALIDATION_ERROR', 'a project with this name already exists');
+      }
+      const project = {
+        id: `prj_new_${state.nextProject++}`,
+        name,
+        description: String(data.description || '').trim(),
+        createdAt: iso(),
+        updatedAt: iso(),
+      };
+      state.projects.push(project);
+      return json(route, 201, project);
+    }
+    const projectMatch = url.pathname.match(/^\/api\/v1\/projects\/([^/]+)$/);
+    if (projectMatch) {
+      const id = decodeURIComponent(projectMatch[1]);
+      const idx = state.projects.findIndex(p => p.id === id);
+      if (idx < 0) return error(route, 404, 'PROJECT_NOT_FOUND', 'Project not found');
+      const project = state.projects[idx];
+      if (method === 'GET') return json(route, 200, project);
+      if (method === 'PATCH') {
+        const data = body || {};
+        if (data.name !== undefined) {
+          const name = String(data.name).trim();
+          if (!name) return error(route, 400, 'VALIDATION_ERROR', 'name cannot be empty');
+          if (state.projects.some(p => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) {
+            return error(route, 400, 'VALIDATION_ERROR', 'a project with this name already exists');
+          }
+          project.name = name;
+        }
+        if (data.description !== undefined) project.description = String(data.description).trim();
+        project.updatedAt = iso();
+        return json(route, 200, project);
+      }
+      if (method === 'DELETE') {
+        if (state.agents.some(a => a.projectId === id)) {
+          return error(route, 409, 'PROJECT_NOT_EMPTY', "Move or delete the project's agents before deleting the project");
+        }
+        state.projects.splice(idx, 1);
+        return json(route, 200, { ok: true });
+      }
+    }
     if (method === 'GET' && url.pathname === '/api/v1/agents') {
-      return json(route, 200, { items: state.agents.map(agentView) });
+      const projectId = url.searchParams.get('projectId');
+      const items = state.agents.filter(a => !projectId || a.projectId === projectId);
+      return json(route, 200, { items: items.map(agentView) });
     }
     if (method === 'GET' && url.pathname === '/api/v1/sessions') {
+      const projectId = url.searchParams.get('projectId');
       const agentId = url.searchParams.get('agentId');
       const status = url.searchParams.get('status');
+      const projectAgentIds = new Set(state.agents.filter(a => !projectId || a.projectId === projectId).map(a => a.id));
       const items = state.sessions
-        .filter(s => (!agentId || s.agentId === agentId) && (!status || s.status === status))
+        .filter(s => (!projectId || projectAgentIds.has(s.agentId)) && (!agentId || s.agentId === agentId) && (!status || s.status === status))
         .map(sessionSummary);
       return json(route, 200, { items });
     }
@@ -468,10 +553,14 @@ async function mockApp(page, options = {}) {
     }
     if (method === 'POST' && url.pathname === '/api/v1/agents') {
       const data = body || {};
+      const projectId = String(data.projectId || '').trim();
+      if (!projectId) return error(route, 400, 'VALIDATION_ERROR', 'projectId is required');
+      if (!state.projects.some(p => p.id === projectId)) return error(route, 404, 'PROJECT_NOT_FOUND', 'Project not found');
       if (!String(data.name || '').trim()) return error(route, 400, 'VALIDATION_ERROR', 'name is required');
       if (!String(data.image || '').trim()) return error(route, 400, 'VALIDATION_ERROR', 'image is required');
       const agent = {
         id: `agt_new_${state.nextAgent++}`,
+        projectId,
         name: String(data.name).trim(),
         role: String(data.role || '').trim(),
         description: String(data.description || '').trim(),
@@ -497,8 +586,13 @@ async function mockApp(page, options = {}) {
       if (method === 'GET') return json(route, 200, agentView(state.agents[idx]));
       if (method === 'PATCH') {
         const data = body || {};
+        if (data.projectId !== undefined) {
+          const projectId = String(data.projectId || '').trim();
+          if (!projectId) return error(route, 400, 'VALIDATION_ERROR', 'projectId cannot be empty');
+          if (!state.projects.some(p => p.id === projectId)) return error(route, 404, 'PROJECT_NOT_FOUND', 'Project not found');
+        }
         const next = { ...state.agents[idx], ...data, id: state.agents[idx].id };
-        for (const key of ['name', 'role', 'description', 'systemPrompt', 'image']) {
+        for (const key of ['projectId', 'name', 'role', 'description', 'systemPrompt', 'image']) {
           if (data[key] !== undefined) next[key] = String(data[key]).trim();
         }
         state.agents[idx] = next;
@@ -565,6 +659,7 @@ module.exports = {
   test,
   expect,
   mockApp,
+  makeDefaultProjects,
   makeDefaultAgents,
   makeDefaultSessions,
   collectPageErrors,

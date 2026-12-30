@@ -21,6 +21,9 @@ var ErrNotFound = errors.New("not found")
 // that allows a run-time update.
 var ErrMessageNotRunning = errors.New("message is not running")
 
+// ErrProjectNotEmpty is returned when deleting a project that still has agents.
+var ErrProjectNotEmpty = errors.New("project is not empty")
+
 // Store persists the orchestrator state as a single JSON file in the mounted data volume.
 type Store struct {
 	mu    sync.RWMutex
@@ -28,7 +31,7 @@ type Store struct {
 	state model.State
 }
 
-const currentStateVersion = 2
+const currentStateVersion = 3
 
 func NewStore(path string) (*Store, error) {
 	s := &Store{path: path}
@@ -43,14 +46,48 @@ func NewStore(path string) (*Store, error) {
 	} else if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
-	// Version 2 replaces the old task model with sessions. Old tasks are not
+	// Version 2 replaced the old task model with sessions. Old tasks are not
 	// migrated; agents, their sandbox state and configuration are preserved.
+	// Version 3 adds projects. Existing agents without a project are moved into
+	// a default project so every agent belongs to exactly one project.
 	s.state.Version = currentStateVersion
+	if s.state.Projects == nil {
+		s.state.Projects = []*model.Project{}
+	}
 	if s.state.Agents == nil {
 		s.state.Agents = []*model.Agent{}
 	}
 	if s.state.Sessions == nil {
 		s.state.Sessions = []*model.Session{}
+	}
+	needsProject := false
+	for _, a := range s.state.Agents {
+		if strings.TrimSpace(a.ProjectID) == "" {
+			needsProject = true
+			break
+		}
+	}
+	if needsProject {
+		var defaultID string
+		if len(s.state.Projects) == 0 {
+			now := time.Now().UTC()
+			project := &model.Project{
+				ID:          model.NewID("prj"),
+				Name:        "Default",
+				Description: "Default project for existing agents",
+				CreatedAt:   now,
+				UpdatedAt:   now,
+			}
+			s.state.Projects = append(s.state.Projects, project)
+			defaultID = project.ID
+		} else {
+			defaultID = s.state.Projects[0].ID
+		}
+		for _, a := range s.state.Agents {
+			if strings.TrimSpace(a.ProjectID) == "" {
+				a.ProjectID = defaultID
+			}
+		}
 	}
 	if err := s.saveLocked(); err != nil {
 		return nil, err
@@ -86,6 +123,96 @@ func (s *Store) saveLocked() error {
 		return err
 	}
 	return os.Rename(tmpName, s.path)
+}
+
+func (s *Store) ListProjects() []model.Project {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]model.Project, 0, len(s.state.Projects))
+	for _, p := range s.state.Projects {
+		out = append(out, p.Clone())
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+		}
+		return out[i].CreatedAt.Before(out[j].CreatedAt)
+	})
+	return out
+}
+
+func (s *Store) GetProject(id string) (model.Project, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, p := range s.state.Projects {
+		if p.ID == id {
+			return p.Clone(), true
+		}
+	}
+	return model.Project{}, false
+}
+
+func (s *Store) AddProject(p *model.Project) (model.Project, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	if p.CreatedAt.IsZero() {
+		p.CreatedAt = now
+	}
+	p.UpdatedAt = now
+	cp := p.Clone()
+	s.state.Projects = append(s.state.Projects, &cp)
+	if err := s.saveLocked(); err != nil {
+		return model.Project{}, err
+	}
+	return cp.Clone(), nil
+}
+
+func (s *Store) UpdateProject(id string, fn func(*model.Project) error) (model.Project, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.state.Projects {
+		if p.ID != id {
+			continue
+		}
+		if err := fn(p); err != nil {
+			return model.Project{}, err
+		}
+		p.UpdatedAt = time.Now().UTC()
+		if err := s.saveLocked(); err != nil {
+			return model.Project{}, err
+		}
+		return p.Clone(), nil
+	}
+	return model.Project{}, ErrNotFound
+}
+
+// DeleteProject removes an empty project. Projects with agents must have their
+// agents moved or deleted first.
+func (s *Store) DeleteProject(id string) (model.Project, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := -1
+	for i, p := range s.state.Projects {
+		if p.ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return model.Project{}, false, nil
+	}
+	for _, a := range s.state.Agents {
+		if a.ProjectID == id {
+			return model.Project{}, true, ErrProjectNotEmpty
+		}
+	}
+	cp := s.state.Projects[idx].Clone()
+	s.state.Projects = append(s.state.Projects[:idx], s.state.Projects[idx+1:]...)
+	if err := s.saveLocked(); err != nil {
+		return model.Project{}, false, err
+	}
+	return cp, true, nil
 }
 
 func (s *Store) ListAgents() []model.AgentView {
@@ -164,11 +291,27 @@ func (s *Store) DeleteAgent(id string) (model.Agent, bool, error) {
 }
 
 func (s *Store) ListSessions(agentID, status string) []model.SessionSummary {
+	return s.ListSessionsFiltered("", agentID, status)
+}
+
+// ListSessionsFiltered lists sessions filtered by project (via the session's
+// agent), agent and status. Empty filters match everything.
+func (s *Store) ListSessionsFiltered(projectID, agentID, status string) []model.SessionSummary {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	var agentProjects map[string]string
+	if projectID != "" {
+		agentProjects = make(map[string]string, len(s.state.Agents))
+		for _, a := range s.state.Agents {
+			agentProjects[a.ID] = a.ProjectID
+		}
+	}
 	out := make([]model.SessionSummary, 0, len(s.state.Sessions))
 	for _, session := range s.state.Sessions {
 		if agentID != "" && session.AgentID != agentID {
+			continue
+		}
+		if projectID != "" && agentProjects[session.AgentID] != projectID {
 			continue
 		}
 		if status != "" && session.Status != status {

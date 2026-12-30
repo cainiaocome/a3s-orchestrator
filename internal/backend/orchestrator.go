@@ -137,6 +137,10 @@ func (o *Orchestrator) BroadcastAgent(a model.Agent) {
 	o.hub.Broadcast("agent.updated", a.View())
 }
 
+func (o *Orchestrator) BroadcastProject(p model.Project) {
+	o.hub.Broadcast("project.updated", p)
+}
+
 func (o *Orchestrator) BroadcastSession(s model.Session) {
 	o.hub.Broadcast("session.updated", s.Summary())
 }

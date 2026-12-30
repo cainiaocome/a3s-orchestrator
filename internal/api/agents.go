@@ -90,6 +90,7 @@ func mergeEnvPatch(old map[string]string, incoming map[string]string) (map[strin
 }
 
 type agentInput struct {
+	ProjectID        string               `json:"projectId"`
 	Name             string               `json:"name"`
 	Role             string               `json:"role"`
 	Description      string               `json:"description"`
@@ -116,6 +117,15 @@ func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "name is required")
 		return
 	}
+	projectID := strings.TrimSpace(in.ProjectID)
+	if projectID == "" {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "projectId is required")
+		return
+	}
+	if _, ok := s.store.GetProject(projectID); !ok {
+		writeError(w, http.StatusNotFound, "PROJECT_NOT_FOUND", "Project not found")
+		return
+	}
 	role := strings.TrimSpace(in.Role)
 	if role == "" {
 		role = "Agent"
@@ -137,6 +147,7 @@ func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
 	agent := &model.Agent{
 		ID:               model.NewID("agt"),
+		ProjectID:        projectID,
 		Name:             name,
 		Role:             role,
 		Description:      strings.TrimSpace(in.Description),
@@ -165,6 +176,7 @@ func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 }
 
 type agentPatch struct {
+	ProjectID        *string              `json:"projectId"`
 	Name             *string              `json:"name"`
 	Role             *string              `json:"role"`
 	Description      *string              `json:"description"`
@@ -192,7 +204,22 @@ func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &in) {
 		return
 	}
+	nextProjectID := ""
+	if in.ProjectID != nil {
+		nextProjectID = strings.TrimSpace(*in.ProjectID)
+		if nextProjectID == "" {
+			writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "projectId cannot be empty")
+			return
+		}
+		if _, ok := s.store.GetProject(nextProjectID); !ok {
+			writeError(w, http.StatusNotFound, "PROJECT_NOT_FOUND", "Project not found")
+			return
+		}
+	}
 	updated, err := s.store.UpdateAgent(id, func(a *model.Agent) error {
+		if in.ProjectID != nil {
+			a.ProjectID = nextProjectID
+		}
 		if in.Name != nil {
 			n := strings.TrimSpace(*in.Name)
 			if n == "" {

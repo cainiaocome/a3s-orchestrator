@@ -11,8 +11,10 @@ import (
 
 func TestAgentCRUDAndMasking(t *testing.T) {
 	api := newTestAPI(t, nil)
+	project := api.createProject("Alpha")
 
 	create := map[string]any{
+		"projectId":    project.ID,
 		"name":         "  Adam  ",
 		"role":         "  ",
 		"description":  "  Builder  ",
@@ -46,6 +48,9 @@ func TestAgentCRUDAndMasking(t *testing.T) {
 	}
 	if created.Image != "ghcr.io/example/adam:latest" {
 		t.Errorf("image = %q", created.Image)
+	}
+	if created.ProjectID != project.ID {
+		t.Errorf("projectId = %q, want %q", created.ProjectID, project.ID)
 	}
 	if len(created.Runtime) != 2 || created.Runtime[0] != "node" || created.Runtime[1] != "/opt/a3s/agent/agent.ts" {
 		t.Errorf("runtime = %#v", created.Runtime)
@@ -188,8 +193,20 @@ func TestAgentCRUDAndMasking(t *testing.T) {
 
 func TestAgentCreateValidation(t *testing.T) {
 	api := newTestAPI(t, nil)
+	project := api.createProject("Validation")
 	valid := func() map[string]any {
-		return map[string]any{"name": "Agent", "image": "example/image:latest"}
+		return map[string]any{"projectId": project.ID, "name": "Agent", "image": "example/image:latest"}
+	}
+	with := func(extra map[string]any) map[string]any {
+		body := valid()
+		for k, v := range extra {
+			if v == nil {
+				delete(body, k)
+			} else {
+				body[k] = v
+			}
+		}
+		return body
 	}
 
 	tests := []struct {
@@ -200,13 +217,15 @@ func TestAgentCreateValidation(t *testing.T) {
 		wantMessage string
 	}{
 		{"invalid json", "{", http.StatusBadRequest, "INVALID_JSON", "Invalid request body"},
-		{"missing name", map[string]any{"image": "img"}, http.StatusBadRequest, "VALIDATION_ERROR", "name is required"},
-		{"missing image", map[string]any{"name": "A"}, http.StatusBadRequest, "VALIDATION_ERROR", "image is required"},
-		{"redacted env on create", map[string]any{"name": "A", "image": "img", "env": map[string]string{"API_KEY": model.RedactedEnvValue}}, http.StatusBadRequest, "VALIDATION_ERROR", "cannot use the redacted placeholder"},
-		{"empty file path", map[string]any{"name": "A", "image": "img", "files": []map[string]any{{"path": "  ", "content": "x"}}}, http.StatusBadRequest, "VALIDATION_ERROR", "file path is required"},
-		{"file path escape", map[string]any{"name": "A", "image": "img", "files": []map[string]any{{"path": "../../etc/passwd", "content": "x"}}}, http.StatusBadRequest, "VALIDATION_ERROR", "escapes /workspace"},
-		{"bad file mode digits", map[string]any{"name": "A", "image": "img", "files": []map[string]any{{"path": "/tmp/x", "content": "x", "mode": "648"}}}, http.StatusBadRequest, "VALIDATION_ERROR", "must contain only octal permission digits"},
-		{"bad file mode too large", map[string]any{"name": "A", "image": "img", "files": []map[string]any{{"path": "/tmp/x", "content": "x", "mode": "10000"}}}, http.StatusBadRequest, "VALIDATION_ERROR", "is not a valid file mode"},
+		{"missing projectId", with(map[string]any{"projectId": nil}), http.StatusBadRequest, "VALIDATION_ERROR", "projectId is required"},
+		{"unknown projectId", with(map[string]any{"projectId": "prj_missing"}), http.StatusNotFound, "PROJECT_NOT_FOUND", "Project not found"},
+		{"missing name", with(map[string]any{"name": nil}), http.StatusBadRequest, "VALIDATION_ERROR", "name is required"},
+		{"missing image", with(map[string]any{"image": nil}), http.StatusBadRequest, "VALIDATION_ERROR", "image is required"},
+		{"redacted env on create", with(map[string]any{"env": map[string]string{"API_KEY": model.RedactedEnvValue}}), http.StatusBadRequest, "VALIDATION_ERROR", "cannot use the redacted placeholder"},
+		{"empty file path", with(map[string]any{"files": []map[string]any{{"path": "  ", "content": "x"}}}), http.StatusBadRequest, "VALIDATION_ERROR", "file path is required"},
+		{"file path escape", with(map[string]any{"files": []map[string]any{{"path": "../../etc/passwd", "content": "x"}}}), http.StatusBadRequest, "VALIDATION_ERROR", "escapes /workspace"},
+		{"bad file mode digits", with(map[string]any{"files": []map[string]any{{"path": "/tmp/x", "content": "x", "mode": "648"}}}), http.StatusBadRequest, "VALIDATION_ERROR", "must contain only octal permission digits"},
+		{"bad file mode too large", with(map[string]any{"files": []map[string]any{{"path": "/tmp/x", "content": "x", "mode": "10000"}}}), http.StatusBadRequest, "VALIDATION_ERROR", "is not a valid file mode"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

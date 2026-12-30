@@ -139,8 +139,25 @@ func (a *testAPI) expectError(method, path string, body any, headers map[string]
 	}
 }
 
+func (a *testAPI) createProject(name string) model.Project {
+	a.t.Helper()
+	var project model.Project
+	a.requestJSON(http.MethodPost, "/api/v1/projects", map[string]any{"name": name}, nil, http.StatusCreated, &project)
+	return project
+}
+
 func (a *testAPI) createAgent(body map[string]any) model.AgentView {
 	a.t.Helper()
+	if _, ok := body["projectId"]; !ok {
+		projects := a.store.ListProjects()
+		var projectID string
+		if len(projects) == 0 {
+			projectID = a.createProject("Test Project").ID
+		} else {
+			projectID = projects[0].ID
+		}
+		body["projectId"] = projectID
+	}
 	var view model.AgentView
 	a.requestJSON(http.MethodPost, "/api/v1/agents", body, nil, http.StatusCreated, &view)
 	return view
@@ -178,7 +195,7 @@ func TestHealthEndpoint(t *testing.T) {
 	if err := json.Unmarshal(raw, &health); err != nil {
 		t.Fatalf("decode health: %v", err)
 	}
-	if health["status"] != "ok" || health["service"] != "a3s-orchestrator" || health["version"] != "0.2.0" {
+	if health["status"] != "ok" || health["service"] != "a3s-orchestrator" || health["version"] != "0.3.0" {
 		t.Fatalf("unexpected health payload: %#v", health)
 	}
 	if _, ok := health["time"].(string); !ok {
@@ -270,7 +287,7 @@ func TestAuthenticationDisabled(t *testing.T) {
 	api := newTestAPI(t, func(cfg *config.Config) { cfg.APIKey = "" })
 	var overview Overview
 	api.requestJSON(http.MethodGet, "/api/v1/overview", nil, map[string]string{}, http.StatusOK, &overview)
-	if overview.Version != "0.2.0" {
+	if overview.Version != "0.3.0" {
 		t.Fatalf("version = %q", overview.Version)
 	}
 }
@@ -278,11 +295,13 @@ func TestAuthenticationDisabled(t *testing.T) {
 func TestOverviewStatsAndRecentLimit(t *testing.T) {
 	api := newTestAPI(t, func(cfg *config.Config) { cfg.MaxParallel = 7 })
 
+	alpha := api.createProject("Alpha")
+	beta := api.createProject("Beta")
 	adam := api.createAgent(map[string]any{
-		"name": "Adam", "image": "example/adam:latest",
+		"projectId": alpha.ID, "name": "Adam", "image": "example/adam:latest",
 		"env": map[string]string{"CORALBRICKS_API_KEY": "secret-value", "EDITOR": "nano"},
 	})
-	atlas := api.createAgent(map[string]any{"name": "Atlas", "image": "example/atlas:latest"})
+	atlas := api.createAgent(map[string]any{"projectId": beta.ID, "name": "Atlas", "image": "example/atlas:latest"})
 
 	if _, err := api.store.UpdateAgent(adam.ID, func(a *model.Agent) error {
 		a.Status = model.AgentStatusRunning
@@ -357,11 +376,14 @@ func TestOverviewStatsAndRecentLimit(t *testing.T) {
 
 	var got Overview
 	api.requestJSON(http.MethodGet, "/api/v1/overview", nil, nil, http.StatusOK, &got)
-	if got.Version != "0.2.0" {
+	if got.Version != "0.3.0" {
 		t.Errorf("version = %q", got.Version)
 	}
 	if got.MaxParallel != 7 {
 		t.Errorf("maxParallel = %d, want 7", got.MaxParallel)
+	}
+	if got.Stats.ProjectsTotal != 2 || len(got.Projects) != 2 {
+		t.Errorf("project stats = %+v, projects=%#v", got.Stats, got.Projects)
 	}
 	if got.Stats.AgentsTotal != 2 || got.Stats.AgentsRunning != 1 || got.Stats.AgentsError != 1 {
 		t.Errorf("agent stats = %+v", got.Stats)

@@ -26,7 +26,7 @@ test.describe('Live SSE updates', () => {
       sseDelayMs: 300,
       sse: [{ type: 'agent.updated', data: updated }],
     });
-    await app.gotoAuthed('/swarm');
+    await app.gotoAuthed('/projects/prj_core');
     const atlas = page.locator('.agent-card').filter({ hasText: 'Atlas' });
     await expect(atlas).toContainText('Updated live over SSE.', { timeout: 10_000 });
     await expect(atlas).toContainText('running');
